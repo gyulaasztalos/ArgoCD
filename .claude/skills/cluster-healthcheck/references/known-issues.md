@@ -28,7 +28,7 @@ hardware, changed reservations), update them here instead of re-deriving them ev
 | Longhorn volumes | all `healthy` (16 as of 11-19) | `degraded` | `faulted` |
 | Longhorn backups | `default`-group volumes backed up daily ~02:00, all <26h old | any STALE | — |
 | Container WS / memory limit | <75% | >85% for hours, since it thrashes before any OOM | Rancher 97–99% → lost lease |
-| Rancher working set (live limit 1800Mi) | <1.5 GiB | >1.65 GiB | 1.79 GiB → restart |
+| Rancher working set (limit 2Gi since 2026-12-01) | <1.6 GiB | >1.75 GiB | 1.79 GiB at the old 1800Mi limit → restart |
 | Free request headroom | the biggest pod (prometheus, 2112Mi) fits on ≥1 node after a reshuffle | no node can take the biggest pod | prometheus Pending |
 
 Allocatable is 5514Mi on the control-plane nodes (kube-reserved 1536Mi + system-reserved
@@ -41,10 +41,6 @@ faults (file-page thrash) and evictions, not as swap use.
   problem. (`alerting-topology-kuma-and-deadmans-switch`)
 - **KubeCPUOvercommit / KubeMemoryOvercommit**: firing since the 2026-11-14 right-sizing.
   Requests intentionally sum past what a node loss could absorb.
-- **ArgoAppNotSynced rancher / app `rancher` sync=Unknown**: every Rancher chart ≤2.15.3
-  declares `kubeVersion < 1.37` and the cluster runs 1.37.2. Rancher keeps running; only
-  syncing is blocked. (`rancher-limit-thrash-and-kubeversion-gate`, `k3s-auto-minor-upgrades-stable-channel`)
-- **Rancher at its memory limit** (≈98% of 1800Mi, restarts roughly every 4–5 days with `leaderelection lost`, KubeAggregatedAPIDown `v1.ext.cattle.io` for a few minutes): the owner decided on 2026-11-23 to leave Rancher as is until a Rancher release supports k3s 1.37. Report the restart in one line and don't propose fixes. (`rancher-limit-thrash-and-kubeversion-gate`)
 - **TargetDown nut-exporter**: since 2026-07-24. The exporter times out against upsd, and
   it still scrapes the removed Keor UPS. A separate task was offered for it.
 - **helm-install-gateway-api-crd FailedCreate** in kube-system: blocked by the LimitRange
@@ -84,6 +80,8 @@ Confirm with:
 container_memory_failures_total{failure_type="pgmajfault",scope="container",namespace="cattle-system"}
 ```
 and Rancher's working set against its limit. This is not node pressure.
+
+Until 2026-12-01 this recurred every 4–5 days at the old 1800Mi limit. Rancher 2.16.0 supports k3s 1.37, so the 2Gi limit from git is live now, and the owner confirmed 2Gi is the intended limit. A restart at the limit is now a finding again.
 
 ### Kubelet eviction ranking hits the wrong pod
 `control-plane-swap-thrash-follows-watches`
@@ -161,6 +159,8 @@ Then read the release notes of the bumped image. Example: paperless-ngx 3.5.0 re
 
 Renovate's `automergeSchedule` allows weekdays 05:00–16:00 plus weekends (Europe/Budapest). Until 2026-11-26, `platformAutomerge: true` let GitHub merge as soon as checks passed, at any hour (11-25 20:43 authentik, 11-26 01:52 traefik). It is `false` since then, so Renovate merges itself, only inside the window. A merge outside the window is now itself a finding: check `renovate.json` for a reverted `platformAutomerge` and the PR's `mergedBy` (a human merge is fine). (`renovate-platform-automerge-ignores-schedule`)
 
+Merges are slow on purpose. Renovate merges only during its own runs, every few hours, and ArgoCD's ruleset requires PR branches to be up to date. Each merge sends the other PRs back for a rebase, so about one merges per run. A green automerge PR waiting a day is normal; the owner accepted this on 2026-12-01. A failed `lint` check from a kube-linter download 403 is a transient GitHub error: re-run the failed job (`env -u GH_TOKEN gh run rerun <id> --failed`). Don't propose pinning.
+
 ### Rollout co-locates real usage on one control-plane node
 `control-plane-swap-thrash-follows-watches`
 
@@ -169,4 +169,4 @@ How it shows: right after a merge, a node's pod working set jumps by ~1 GiB with
 ### Rancher working-set creep
 `rancher-limit-thrash-and-kubeversion-gate`
 
-Rancher's working set creeps ~130–150 MiB/day after a restart (11-14 → 11-18: 1.1 → 1.75 GiB). It hits the live 1800Mi limit about 4–5 days after each restart, until the 2Gi limit in git can sync. Track it in the "near their memory limit" section.
+Rancher's working set crept ~130–150 MiB/day after a restart on 2.15 (11-14 → 11-18: 1.1 → 1.75 GiB). If 2.16.0 creeps the same way, it reaches the 2Gi limit about 6–7 days after a restart (the current pod started 2026-12-01). Track it in the "near their memory limit" section. A first restart on 2.16.0 tells whether the creep is still there.
