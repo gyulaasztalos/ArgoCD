@@ -162,7 +162,7 @@ externalSecrets:
                   "ttl": 600,
                   "token": "{{ .cloudflare_token }}",
                   "ip_version": "ipv6",
-                  "ipv6_suffix": ""
+                  "ipv6_suffix": "0:0:0:0:0:0:0:1/64"
                 }
               ]
             }
@@ -190,12 +190,12 @@ resources:
     memory: "64Mi"
 
 # -----------------------------------------------------------------------------
-# Probes — health server on :9999.
+# Probes — web server on :8000.
 # -----------------------------------------------------------------------------
 readinessProbe:
   httpGet:
     path: /
-    port: 9999
+    port: 8000
     scheme: HTTP
   initialDelaySeconds: 60
   periodSeconds: 60
@@ -206,7 +206,7 @@ readinessProbe:
 livenessProbe:
   httpGet:
     path: /
-    port: 9999
+    port: 8000
     scheme: HTTP
   initialDelaySeconds: 60
   periodSeconds: 60
