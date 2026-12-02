@@ -1,28 +1,26 @@
 ---
-# Ported verbatim from the old k3s-ansible metal_lb_ip_range var, which has since
-# been deleted — this file is now the only definition. See ../MIGRATION.md.
+# Ported from the old k3s-ansible metal_lb_ip_range var, which has since been
+# deleted — this file is now the only definition. See ../MIGRATION.md.
 # Pool names are load-bearing: live Services carry
-# `metallb.io/ip-allocated-from-pool: ipv4-pool`, so renaming these would
-# re-allocate every LoadBalancer IP.
+# `metallb.io/ip-allocated-from-pool: ipv4-pool`, so renaming this would
+# re-allocate every LoadBalancer IP. That is why the one pool still carries the
+# old name even though it now holds both families.
+#
+# One pool for both families: MetalLB only hands a dual-stack Service its two
+# addresses from a single pool that contains both, and its webhook rejects
+# overlapping pools. The IPv6 range used to live in a separate ipv6-pool; the
+# sync-wave makes ArgoCD prune that pool (wave 0) before this one takes over its
+# range, or the webhook would refuse the update.
 apiVersion: metallb.io/v1beta1
 kind: IPAddressPool
 metadata:
   name: ipv4-pool
   namespace: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   addresses:
     - 10.10.50.30-10.10.50.39
-  autoAssign: true
-  avoidBuggyIPs: false
----
-apiVersion: metallb.io/v1beta1
-kind: IPAddressPool
-metadata:
-  name: ipv6-pool
-  namespace: metallb-system
-spec:
-  addresses:
     - fdbf:c39a:a943:50::30-fdbf:c39a:a943:50::39
   autoAssign: true
-  # avoidBuggyIPs intentionally omitted (as in the k3s-ansible manifest); it only
-  # has meaning for IPv4 .0/.255 addresses and defaults to false anyway.
+  avoidBuggyIPs: false

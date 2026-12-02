@@ -1,6 +1,9 @@
 ---
-# One advertisement per address family, each pinned to the matching peer, so the
-# v4 pool is never announced over the v6 session and vice versa.
+# The pool holds both families, so it is advertised to both peers. frr-k8s only
+# activates each neighbour for its own address family (no dualStackAddressFamily),
+# so IPv4 prefixes go out only over the 10.10.50.1 session and IPv6 prefixes only
+# over the fdbf:c39a:a943:50::1 one. The UDM's per-family peer groups and prefix
+# lists enforce the same on the receiving side.
 apiVersion: metallb.io/v1beta1
 kind: BGPAdvertisement
 metadata:
@@ -11,14 +14,4 @@ spec:
     - ipv4-pool
   peers:
     - default
----
-apiVersion: metallb.io/v1beta1
-kind: BGPAdvertisement
-metadata:
-  name: ipv6-preferred
-  namespace: metallb-system
-spec:
-  ipAddressPools:
-    - ipv6-pool
-  peers:
     - default-v6
