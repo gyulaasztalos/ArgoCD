@@ -26,9 +26,9 @@ patches/
   frr-liveness-probe.yaml        # replaces the chart's frr /livez probe (see "FRR liveness probe")
 post-install/
   kustomization.yaml             # lists everything below — an omitted file gets PRUNED
-  ipaddresspools.yaml            # ipv4-pool 10.10.50.30-39, ipv6-pool fdbf:c39a:a943:50::30-39
+  ipaddresspools.yaml            # ipv4-pool: 10.10.50.30-39 + fdbf:c39a:a943:50::30-39 (one pool, both families)
   bgppeers.yaml                  # default (10.10.50.1) + default-v6 (fdbf:c39a:a943:50::1), AS 65001 -> AS 65000
-  bgpadvertisements.yaml         # one advertisement per family, pinned to its peer
+  bgpadvertisements.yaml         # one advertisement, to both peers (each session carries only its family)
   limitrange.yaml                # metallb-system container defaults (see "Resource limits")
   prometheus-rules.yaml          # BGP/BFD session alerts (see "Monitoring")
   metallb-dashboard.json         # Grafana dashboard, ConfigMap-generated (see "Dashboard")
@@ -104,7 +104,8 @@ scrape target's pod metadata. Without that relabeling the legends render blank.
 
 Each node runs two sessions to the UDM, one per address family: `10.10.50.1` carries only
 IPv4 routes, and `fdbf:c39a:a943:50::1` (the UDM's address on the Server VLAN) carries only
-IPv6 routes. Both `BGPAdvertisement`s are pinned to their own peer.
+IPv6 routes. frr-k8s activates each neighbour only for its own family, so the single
+`BGPAdvertisement` can name both peers.
 
 - **Peer address:** until 2026-12 the IPv6 peer was `fdbf:c39a:a943:50::`, the subnet-router
   anycast address of the /64, inherited from the old ansible `metal_lb_bgp_peer_address_v6`.
@@ -119,7 +120,13 @@ IPv6 routes. Both `BGPAdvertisement`s are pinned to their own peer.
 - **Source address:** the kernel picks the node's SLAAC ULA as the session source. On the
   control-plane leader, kube-vip's `fdbf:c39a:a943:50::20/128` is deprecated
   (`preferred_lft 0`), so it is never chosen.
-- **Pool inside the Server VLAN:** `ipv6-pool` (`fdbf:c39a:a943:50::30-39`) sits inside the
+- **One pool for both families:** MetalLB gives a dual-stack Service its two addresses only
+  from a single pool holding both families, so `ipv4-pool` carries both ranges. A separate
+  `ipv6-pool` (until 2026-12-02) left every dual-stack Service with no address at all, IPv4
+  included (`AllocationFailed … is not allowed in config`). The name is historical: live
+  Services record the pool name, so renaming it re-allocates every address. A rename to
+  `ip-pool` is planned for a maintenance window.
+- **Pool inside the Server VLAN:** the IPv6 range (`fdbf:c39a:a943:50::30-39`) sits inside the
   Server VLAN's /64, like the IPv4 pool sits inside `10.10.50.0/24`. The UDM's zone firewall
   assigns the *destination* zone by subnet (`UBIOS6CUSTOM2_subnets` = this /64), so the
   addresses get exactly the Server-zone rules. A separate routed /64 was tried on
