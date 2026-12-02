@@ -86,7 +86,9 @@ umami:
   trackerScriptName: ""
   # -- Extra environment variables for the container
   # -- @default -- `[]`
-  extraEnv: []
+  extraEnv:
+    - name: HOSTNAME
+      value: "::"
     # - name: ALLOWED_FRAME_URLS
     #   value: "https://example.com"
 
