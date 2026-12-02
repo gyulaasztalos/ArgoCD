@@ -99,10 +99,15 @@ spec:
           serviceTemplate:
             metadata:
               name: postgres-rw-lb
+              annotations:
+                metallb.io/loadBalancerIPs: "10.10.50.33,fdbf:c39a:a943:50::33"
             spec:
               type: LoadBalancer
-              loadBalancerIP: 10.10.50.33
               externalTrafficPolicy: Local
+              ipFamilyPolicy: RequireDualStack
+              ipFamilies:
+                - IPv4
+                - IPv6
               ports:
                 - name: postgres
                   port: 5432

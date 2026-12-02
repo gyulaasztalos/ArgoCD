@@ -118,7 +118,7 @@ configMaps:
       PUID: "1113"
       PGID: "1113"
       TZ: "Europe/Budapest"
-      WHITELIST: "127.0.0.1 10.*"
+      WHITELIST: "127.0.0.1 ::1 10.* ::ffff:10.* fdbf:c39a:a943:*"
       PEERPORT: "51413"
       HOST_WHITELIST: "transmission.local.asztalos.net"
       TRANSMISSION_WEB_HOME: "/config/flood-for-transmission"
@@ -221,7 +221,7 @@ externalSecrets:
                 "ratio-limit-enabled": false,
                 "rename-partial-files": true,
                 "rpc-authentication-required": true,
-                "rpc-bind-address": "0.0.0.0",
+                "rpc-bind-address": "::",
                 "rpc-enabled": true,
                 "rpc-host-whitelist": "transmission.local.asztalos.net",
                 "rpc-host-whitelist-enabled": true,
@@ -230,7 +230,7 @@ externalSecrets:
                 "rpc-socket-mode": "0750",
                 "rpc-url": "/transmission/",
                 "rpc-username": "{{ .username }}",
-                "rpc-whitelist": "127.0.0.1 10.*",
+                "rpc-whitelist": "127.0.0.1 ::1 10.* ::ffff:10.* fdbf:c39a:a943:*",
                 "rpc-whitelist-enabled": true,
                 "scrape-paused-torrents-enabled": true,
                 "script-torrent-added-enabled": false,
@@ -422,19 +422,23 @@ persistentVolumeClaims:
     size: 1000Gi
 
 # -----------------------------------------------------------------------------
-# Services — TWO MetalLB LoadBalancers sharing one IP (metallb allow-shared-ip),
+# Services — TWO MetalLB LoadBalancers sharing one IP per family (metallb allow-shared-ip),
 # one TCP (peer + rpc) and one UDP (peer). externalTrafficPolicy: Local preserves
-# the peer's source IP. Requires common >= 0.5.0 for loadBalancerIP /
-# externalTrafficPolicy.
+# the peer's source IP. Requires common >= 0.7.0 for externalTrafficPolicy /
+# ipFamilyPolicy / ipFamilies.
 # -----------------------------------------------------------------------------
 services:
   - name: transmission-peer-tcp
     enabled: true
     type: LoadBalancer
-    loadBalancerIP: 10.10.50.32
     externalTrafficPolicy: Local
+    ipFamilyPolicy: RequireDualStack
+    ipFamilies:
+      - IPv4
+      - IPv6
     annotations:
       metallb.io/allow-shared-ip: "true"
+      metallb.io/loadBalancerIPs: "10.10.50.32,fdbf:c39a:a943:50::32"
     ports:
       - name: peer-tcp
         protocol: TCP
@@ -447,10 +451,14 @@ services:
   - name: transmission-peer-udp
     enabled: true
     type: LoadBalancer
-    loadBalancerIP: 10.10.50.32
     externalTrafficPolicy: Local
+    ipFamilyPolicy: RequireDualStack
+    ipFamilies:
+      - IPv4
+      - IPv6
     annotations:
       metallb.io/allow-shared-ip: "true"
+      metallb.io/loadBalancerIPs: "10.10.50.32,fdbf:c39a:a943:50::32"
     ports:
       - name: peer-udp
         protocol: UDP
@@ -471,6 +479,9 @@ networkPolicy:
     - 10.10.10.0/24
     - 10.10.90.0/24
     - 10.10.60.0/24
+    - fdbf:c39a:a943:10::/64
+    - fdbf:c39a:a943:90::/64
+    - fdbf:c39a:a943:60::/64
 
 extraLabels: {}
 

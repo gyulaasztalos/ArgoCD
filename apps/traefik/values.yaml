@@ -1212,8 +1212,8 @@ service:
   # When set to false, it will create two Service, one for TCP and one for UDP.
   single: true
   # -- Additional annotations applied to both TCP and UDP services (e.g. for cloud provider specific config)
-  annotations: {}
-  #  metallb.universe.tf/address-pool: ipv4-pool
+  annotations:
+    metallb.io/loadBalancerIPs: "10.10.50.30,fdbf:c39a:a943:50::30"
   # -- Additional annotations for TCP service only
   annotationsTCP: {}
   # -- Additional annotations for UDP service only
@@ -1224,13 +1224,11 @@ service:
   # Cannot contain selector or ports entries.
   spec:
     type: LoadBalancer
-    loadBalancerIP: 10.10.50.30
-    # loadBalancerIPv6: "fdbf:c39a:a943:50::30"
     externalTrafficPolicy: Local
-    # ipFamilyPolicy: RequireDualStack
-    # ipFamilies:
-    #  - IPv6
-    #  - IPv4
+    ipFamilyPolicy: RequireDualStack
+    ipFamilies:
+      - IPv4
+      - IPv6
   # -- Can be used to create multiple Service.
   # See EXAMPLES.md for more details.
   additionalServices: {}

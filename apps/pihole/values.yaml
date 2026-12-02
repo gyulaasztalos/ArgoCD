@@ -24,7 +24,7 @@ image:
 
 dualStack:
   # -- set this to true to enable creation of DualStack services or creation of separate IPv6 services if `serviceDns.type` is set to `"LoadBalancer"`
-  enabled: false
+  enabled: true
 
 dnsHostPort:
   # -- set this to true to enable dnsHostPort
@@ -52,7 +52,7 @@ serviceDns:
 
   # -- A fixed `spec.loadBalancerIP` for the DNS Service
   loadBalancerIP: 10.10.50.31
-  # loadBalancerIPv6: "fdbf:c39a:a943:50::31"
+  loadBalancerIPv6: "fdbf:c39a:a943:50::31"
   # -- `spec.loadBalancerClass` for the DNS Service. Only used if type is LoadBalancer.
   # loadBalancerClass: kube-vip.io/kube-vip-class  # Optional for kube-vip, but recommended for clarity  # -- A fixed `spec.loadBalancerIP` for the IPv6 DNS Service
   # loadBalancerClass: "metallb.universe.tf/metallb"
@@ -301,11 +301,12 @@ extraEnvVars:
   REV_SERVER_CIDR: 10.10.0.0/16
   FTLCONF_dns_revServers: |
     true,10.10.0.0/16,10.10.50.1,local.asztalos.net
-    true,fdbf:c39a:a943::/48,fdbf:c39a:a943:50::,local.asztalos.net
+    true,fdbf:c39a:a943::/48,fdbf:c39a:a943:50::1,local.asztalos.net
     true,10.43.0.0/16,10.43.0.10,cluster.local
   FTLCONF_dns_listeningMode: 'SINGLE'
   FTLCONF_dns_domain_name: "local.asztalos.net"
   FTLCONF_webserver_api_app_sudo: true
+  FTLCONF_webserver_port: "80,[::]:80o"
   FTLCONF_MAXDBDAYS: "14"
   # TZ: UTC
   # Project a variable
