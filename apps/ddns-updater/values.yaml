@@ -119,6 +119,7 @@ configMaps:
       PUBLICIPV6_HTTP_PROVIDERS: "all"
       PUBLICIP_DNS_PROVIDERS: "all"
       PUBLICIP_DNS_TIMEOUT: "3s"
+      RESOLVER_ADDRESS: "1.1.1.1:53"
       HTTP_TIMEOUT: "10s"
       LISTENING_PORT: "8000"
       ROOT_URL: "/"
@@ -151,7 +152,7 @@ externalSecrets:
                   "provider": "cloudflare",
                   "zone_identifier": "{{ .cloudflare_zone_id }}",
                   "domain": "@.asztalos.net",
-                  "ttl": 600,
+                  "ttl": 60,
                   "token": "{{ .cloudflare_token }}",
                   "ip_version": "ipv4"
                 },
@@ -159,7 +160,7 @@ externalSecrets:
                   "provider": "cloudflare",
                   "zone_identifier": "{{ .cloudflare_zone_id }}",
                   "domain": "@.asztalos.net",
-                  "ttl": 600,
+                  "ttl": 60,
                   "token": "{{ .cloudflare_token }}",
                   "ip_version": "ipv6",
                   "ipv6_suffix": "0:0:0:0:0:0:0:1/64"
