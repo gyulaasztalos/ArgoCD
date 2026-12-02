@@ -138,9 +138,10 @@ Since UniFi OS 6 this is the only way BGP runs on the UDM. The `frr.service` uni
   - ssh into the UDM-PRO
   - vtysh
     - show running-config
-    - show ip bgp summary
+    - show bgp summary (both address families)
     - show ip bgp neighbors
     - show ip route
+    - show ipv6 route bgp
     - exit
 
 ---

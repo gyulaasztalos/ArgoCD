@@ -19,7 +19,7 @@
   "panels": [
     {
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "description": "Share of configured BGP peering sessions currently Established. The parked IPv6 peer (fdbf:c39a:a943:50::, an unfinished dual-stack experiment) is excluded — it can never come up as configured, so counting it would pin this tile at 50% forever.",
+      "description": "Share of configured BGP peering sessions currently Established. Counts both address families: each node has one IPv4 and one IPv6 session.",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -53,7 +53,7 @@
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
           "editorMode": "code",
-          "expr": "100 * sum(frrk8s_bgp_session_up{peer!=\"fdbf:c39a:a943:50::\"}) / count(frrk8s_bgp_session_up{peer!=\"fdbf:c39a:a943:50::\"})",
+          "expr": "100 * sum(frrk8s_bgp_session_up) / count(frrk8s_bgp_session_up)",
           "instant": true,
           "legendFormat": "__auto",
           "range": false,
@@ -197,7 +197,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "description": "Per-node BGP peering state over time. Established/Down is written into each band, so the state is never carried by colour alone. The IPv6 row (fdbf:c39a:a943:50::) is shown on purpose and is expected to read Down — it is a parked dual-stack experiment, excluded from the MetalLBBGPSessionDown alert. Every IPv4 row should be solid green; a node dropping out stops its share of 10.10.50.30-39 being routed.",
+      "description": "Per-node BGP peering state over time. Established/Down is written into each band, so the state is never carried by colour alone. Every row (one per node and address family) should be solid green; a node dropping out stops its share of 10.10.50.30-39 or fdbf:c39a:a943:50::30-39 being routed.",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -283,7 +283,7 @@
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
           "editorMode": "code",
-          "expr": "frrk8s_bgp_announced_prefixes_total{peer!=\"fdbf:c39a:a943:50::\"}",
+          "expr": "frrk8s_bgp_announced_prefixes_total",
           "legendFormat": "{{node}}",
           "range": true,
           "refId": "A"
