@@ -4,14 +4,19 @@
 # so IPv4 prefixes go out only over the 10.10.50.1 session and IPv6 prefixes only
 # over the fdbf:c39a:a943:50::1 one. The UDM's per-family peer groups and prefix
 # lists enforce the same on the receiving side.
+#
+# Created in the same wave as the pool it names (it was `ipv4-preferred` until
+# 2026-12, pruned in wave 0).
 apiVersion: metallb.io/v1beta1
 kind: BGPAdvertisement
 metadata:
-  name: ipv4-preferred
+  name: ip-pool
   namespace: metallb-system
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   ipAddressPools:
-    - ipv4-pool
+    - ip-pool
   peers:
     - default
     - default-v6

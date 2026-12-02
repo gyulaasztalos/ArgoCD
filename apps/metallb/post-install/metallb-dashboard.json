@@ -65,7 +65,7 @@
     },
     {
       "datasource": { "type": "prometheus", "uid": "${datasource}" },
-      "description": "Addresses handed out from ipv4-pool (10.10.50.30-39). Thresholds mirror the chart's MetalLBAddressPoolUsage alert rules exactly (75 / 85 / 95%), so the dashboard turns colour at the same moment the alert fires.",
+      "description": "Addresses handed out from ip-pool (10.10.50.30-39 and fdbf:c39a:a943:50::30-39, counted together). Thresholds mirror the chart's MetalLBAddressPoolUsage alert rules exactly (75 / 85 / 95%), so the dashboard turns colour at the same moment the alert fires.",
       "fieldConfig": {
         "defaults": {
           "color": { "mode": "thresholds" },
@@ -101,14 +101,14 @@
         {
           "datasource": { "type": "prometheus", "uid": "${datasource}" },
           "editorMode": "code",
-          "expr": "100 * metallb_allocator_addresses_in_use_total{pool=\"ipv4-pool\"} / metallb_allocator_addresses_total{pool=\"ipv4-pool\"}",
+          "expr": "100 * metallb_allocator_addresses_in_use_total{pool=\"ip-pool\"} / metallb_allocator_addresses_total{pool=\"ip-pool\"}",
           "instant": true,
           "legendFormat": "__auto",
           "range": false,
           "refId": "A"
         }
       ],
-      "title": "ipv4-pool usage",
+      "title": "ip-pool usage",
       "type": "gauge"
     },
     {

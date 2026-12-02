@@ -26,7 +26,7 @@ patches/
   frr-liveness-probe.yaml        # replaces the chart's frr /livez probe (see "FRR liveness probe")
 post-install/
   kustomization.yaml             # lists everything below — an omitted file gets PRUNED
-  ipaddresspools.yaml            # ipv4-pool: 10.10.50.30-39 + fdbf:c39a:a943:50::30-39 (one pool, both families)
+  ipaddresspools.yaml            # ip-pool: 10.10.50.30-39 + fdbf:c39a:a943:50::30-39 (one pool, both families)
   bgppeers.yaml                  # default (10.10.50.1) + default-v6 (fdbf:c39a:a943:50::1), AS 65001 -> AS 65000
   bgpadvertisements.yaml         # one advertisement, to both peers (each session carries only its family)
   limitrange.yaml                # metallb-system container defaults (see "Resource limits")
@@ -38,8 +38,10 @@ The pool/peer/advertisement CRs are a byte-for-byte port of what k3s-ansible app
 live outside the chart because MetalLB deliberately ships no config CRs.
 
 Pool names are load-bearing: live Services carry
-`metallb.io/ip-allocated-from-pool: ipv4-pool`, so renaming `ipv4-pool` would re-allocate
-every LoadBalancer IP.
+`metallb.io/ip-allocated-from-pool: ip-pool`, so renaming `ip-pool` withdraws and
+re-allocates every LoadBalancer IP. A new pool cannot coexist with an overlapping old one,
+so a rename needs sync waves: the old pool is pruned in its live wave, the new one is
+created in a later wave (see the comment in `post-install/ipaddresspools.yaml`).
 
 ## Monitoring
 
@@ -90,7 +92,7 @@ k8s-client metrics but its whole middle section is `metallb_layer2_*` — never 
 mode — and it has **no BGP panels at all**, which is the part that matters here. Upstream
 MetalLB and frr-k8s ship no dashboard.
 
-Layout: a row of current-state tiles (sessions established, `ipv4-pool` usage, IPs
+Layout: a row of current-state tiles (sessions established, `ip-pool` usage, IPs
 allocated, config health), then a state timeline of BGP sessions per node, then announced
 prefixes beside a table of which node is announcing which service IP, then UPDATE and
 API-client rates. Pool-usage thresholds are set to 75/85/95 to match the chart's
@@ -121,11 +123,10 @@ IPv6 routes. frr-k8s activates each neighbour only for its own family, so the si
   control-plane leader, kube-vip's `fdbf:c39a:a943:50::20/128` is deprecated
   (`preferred_lft 0`), so it is never chosen.
 - **One pool for both families:** MetalLB gives a dual-stack Service its two addresses only
-  from a single pool holding both families, so `ipv4-pool` carries both ranges. A separate
+  from a single pool holding both families, so `ip-pool` carries both ranges. A separate
   `ipv6-pool` (until 2026-12-02) left every dual-stack Service with no address at all, IPv4
-  included (`AllocationFailed … is not allowed in config`). The name is historical: live
-  Services record the pool name, so renaming it re-allocates every address. A rename to
-  `ip-pool` is planned for a maintenance window.
+  included (`AllocationFailed … is not allowed in config`). The merged pool kept the old
+  name `ipv4-pool` at first, and was renamed to `ip-pool` in a maintenance window.
 - **Pool inside the Server VLAN:** the IPv6 range (`fdbf:c39a:a943:50::30-39`) sits inside the
   Server VLAN's /64, like the IPv4 pool sits inside `10.10.50.0/24`. The UDM's zone firewall
   assigns the *destination* zone by subnet (`UBIOS6CUSTOM2_subnets` = this /64), so the
