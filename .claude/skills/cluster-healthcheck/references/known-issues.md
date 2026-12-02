@@ -76,7 +76,7 @@ container_memory_failures_total{failure_type="pgmajfault",scope="container",name
 ```
 and Rancher's working set against its limit. This is not node pressure.
 
-Until 2026-12-01 this recurred every 4–5 days at the old 1800Mi limit. Rancher 2.16.0 supports k3s 1.37, so the 2Gi limit from git is live now, and the owner confirmed 2Gi is the intended limit. A restart at the limit is now a finding again.
+Until 2026-12-01 this recurred every 4–5 days at the old 1800Mi limit. Rancher 2.16.0 supports k3s 1.37, so the 2Gi limit from git is live now, and the owner confirmed 2Gi is the intended limit. A restart at the limit is now a finding again. On 2026-12-02 rancher 2.16.0 was OOM-killed at 2Gi twice, ~1.3 days after its start, and the owner decided to leave it as is: report every restart/OOM kill and the working-set trend in each check, but don't propose a limit change unless the pattern gets worse.
 
 ### Kubelet eviction ranking hits the wrong pod
 `control-plane-swap-thrash-follows-watches`

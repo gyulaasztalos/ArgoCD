@@ -3060,6 +3060,11 @@ kubeStateMetrics:
 kube-state-metrics:
   ## set to true to add the release label so scraping of the servicemonitor with kube-prometheus-stack works out of the box
   releaseLabel: true
+  service:
+    ipDualStack:
+      enabled: true
+      ipFamilies: ["IPv6", "IPv4"]
+      ipFamilyPolicy: "PreferDualStack"
 
   ## Enable scraping via kubernetes-service-endpoints
   ## Disabled by default as we service monitor is enabled below
@@ -3678,9 +3683,9 @@ prometheusOperator:
     labels: {}
     clusterIP: ""
     ipDualStack:
-      enabled: false
+      enabled: true
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
 
   ## Port to expose on each node
   ## Only used if service.type is 'NodePort'
