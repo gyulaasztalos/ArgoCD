@@ -868,8 +868,7 @@ alertmanager:
   ##
   service:
     enabled: true
-    annotations:
-      argocd.argoproj.io/sync-options: Force=true,Replace=true
+    annotations: {}
     labels: {}
     clusterIP: ""
     ipDualStack:
@@ -1800,8 +1799,6 @@ grafana:
     portName: http-web
     ipFamilies: ["IPv6", "IPv4"]
     ipFamilyPolicy: "PreferDualStack"
-    annotations:
-      argocd.argoproj.io/sync-options: Force=true,Replace=true
 
   serviceMonitor:
     # If true, a ServiceMonitor CRD is created for a prometheus operator
@@ -4225,8 +4222,7 @@ prometheus:
   ##
   service:
     enabled: true
-    annotations:
-      argocd.argoproj.io/sync-options: Force=true,Replace=true
+    annotations: {}
     labels: {}
     clusterIP: ""
     ipDualStack:

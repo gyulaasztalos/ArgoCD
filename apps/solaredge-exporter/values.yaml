@@ -171,8 +171,6 @@ services:
     ipFamilies:
       - IPv6
       - IPv4
-    annotations:
-      argocd.argoproj.io/sync-options: Force=true,Replace=true
     ports:
       - name: http
         protocol: TCP

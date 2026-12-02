@@ -217,8 +217,6 @@ services:
     ipFamilies:
       - IPv6
       - IPv4
-    annotations:
-      argocd.argoproj.io/sync-options: Force=true,Replace=true
     selector:
       app.kubernetes.io/name: cake-pricing
       app.kubernetes.io/component: cake-pricing
