@@ -130,7 +130,7 @@ configMaps:
 
             # You want to leave this to no unless you have *native* IPv6. With 6to4 and
             # Terredo tunnels your web browser should favor IPv4 for the same reasons
-            prefer-ip6: no
+            prefer-ip6: yes
 
 
             # Time to live maximum for RRsets and messages in the cache. If the maximum
@@ -165,6 +165,7 @@ configMaps:
             # Listen to for queries from clients and answer from this network interface
             # and port.
             interface: 0.0.0.0@53
+            interface: ::0@53
 
             # Rotates RRSet order in response (the pseudo-random number is taken from
             # the query ID, for speed and thread safety).
@@ -622,6 +623,10 @@ services:
   - name: unbound
     enabled: true
     type: ClusterIP
+    ipFamilyPolicy: PreferDualStack
+    ipFamilies:
+      - IPv4
+      - IPv6
     ports:
       - name: dns-udp
         protocol: UDP
