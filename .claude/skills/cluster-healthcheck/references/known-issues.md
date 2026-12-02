@@ -45,11 +45,6 @@ faults (file-page thrash) and evictions, not as swap use.
   it still scrapes the removed Keor UPS. A separate task was offered for it.
 - **helm-install-gateway-api-crd FailedCreate** in kube-system: blocked by the LimitRange
   since the 1.37 upgrade. The owner chose to ignore it. (`k3s-gateway-api-crd-job-ignored`)
-- **IPv6 BGP sessions down** (peer `fdbf:c39a:a943:50::`, all 4 nodes): parked on
-  purpose. The UDM config (`resources/bgp.conf`, identical to the live one as of 11-19) is
-  IPv4-only, because dual-stack was never finished, and no IPv6 LoadBalancer exists. See
-  `apps/metallb/README.md`, "The IPv6 peer is parked, not broken". Only
-  `peer="10.10.50.1"` matters.
 - **Longhorn instance-managers on `longhorn-critical`**: expected until the next Longhorn
   upgrade or node drain. The `system-node-critical` setting only applies to idle
   recreation. (`control-plane-swap-thrash-follows-watches`, "path 1")
@@ -126,7 +121,7 @@ How it shows: after node MemoryPressure, a strict-local volume gets an unschedul
 ### frr-k8s BGP not self-healing
 `frrk8s-bgp-no-autoheal`
 
-How it shows: `frrk8s_bgp_session_up{peer="10.10.50.1"} == 0` on a node, or LoadBalancer IPs (Traefik .30, Pi-hole .31) are unreachable after a network blip. The fix is deleting the broken frr-k8s pod, which needs consent.
+How it shows: `frrk8s_bgp_session_up == 0` on a node (`peer="10.10.50.1"` or `peer="fdbf:c39a:a943:50::1"`), or LoadBalancer IPs (Traefik .30, Pi-hole .31) are unreachable after a network blip. The fix is deleting the broken frr-k8s pod, which needs consent.
 
 ### Pi 5 macb TX-queue hang
 `rpi5-macb-tx-queue-hang`
