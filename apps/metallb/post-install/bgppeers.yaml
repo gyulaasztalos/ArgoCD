@@ -20,4 +20,4 @@ metadata:
 spec:
   myASN: 65001
   peerASN: 65000
-  peerAddress: 'fdbf:c39a:a943:50::'
+  peerAddress: 'fdbf:c39a:a943:50::1'

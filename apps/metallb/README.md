@@ -1,7 +1,8 @@
 # MetalLB
 
-BGP load balancer for the cluster. Peers with the router (`10.10.50.1`, AS 65000) from
-AS 65001 and announces `10.10.50.30-39` (+ the matching IPv6 range).
+BGP load balancer for the cluster. Peers with the router (`10.10.50.1` and
+`fdbf:c39a:a943:50::1`, AS 65000) from AS 65001 and announces `10.10.50.30-39` and
+`fdbf:c39a:a943:50::30-39`.
 
 - **Chart:** `metallb` from <https://metallb.github.io/metallb>, rendered by kustomize
   (`helmCharts:` in `kustomization.yaml`) rather than an ArgoCD Helm source, so the
@@ -26,7 +27,7 @@ patches/
 post-install/
   kustomization.yaml             # lists everything below — an omitted file gets PRUNED
   ipaddresspools.yaml            # ipv4-pool 10.10.50.30-39, ipv6-pool fdbf:c39a:a943:50::30-39
-  bgppeers.yaml                  # default (10.10.50.1) + default-v6, AS 65001 -> AS 65000
+  bgppeers.yaml                  # default (10.10.50.1) + default-v6 (fdbf:c39a:a943:50::1), AS 65001 -> AS 65000
   bgpadvertisements.yaml         # one advertisement per family, pinned to its peer
   limitrange.yaml                # metallb-system container defaults (see "Resource limits")
   prometheus-rules.yaml          # BGP/BFD session alerts (see "Monitoring")
@@ -99,25 +100,37 @@ The BGP panels key on a `node` label that the frr-k8s metrics do not natively ca
 added by `frr-k8s.prometheus.serviceMonitor.relabelings` in `values.yaml`, copied from the
 scrape target's pod metadata. Without that relabeling the legends render blank.
 
-## The IPv6 peer is parked, not broken
+## IPv6
 
-`frrk8s_bgp_session_up{peer="fdbf:c39a:a943:50::"} == 0` on all four nodes; `vtysh -c
-"show bgp summary"` reports the neighbour stuck in `Connect`, `never` up. The IPv4 session
-to `10.10.50.1` is Established everywhere.
+Each node runs two sessions to the UDM, one per address family: `10.10.50.1` carries only
+IPv4 routes, and `fdbf:c39a:a943:50::1` (the UDM's address on the Server VLAN) carries only
+IPv6 routes. Both `BGPAdvertisement`s are pinned to their own peer.
 
-This is **left in place deliberately** — it is the remnant of an unfinished dual-stack
-build-out, kept so the work can be picked up later. It predates the ArgoCD migration and
-was simply invisible before, because nothing scraped MetalLB. The peer address came from
-`metal_lb_bgp_peer_address_v6` in the old ansible vars, and `fdbf:c39a:a943:50::` is the
-subnet-router anycast address of the /64 — a questionable thing to peer with, and the first
-thing to revisit when dual-stack resumes. No IPv6 LoadBalancer Service exists (`ipv6-pool`:
-0 of 10 assigned), so nothing is affected today.
-
-Because it can never come up as configured, `MetalLBBGPSessionDown` in
-`post-install/prometheus-rules.yaml` excludes it (`peer!="fdbf:c39a:a943:50::"`) — otherwise
-it would fire continuously and train everyone to ignore the alert. **Remove that matcher
-when dual-stack is finished**, or the real v6 session going down will be silent. The
-dashboard deliberately still *shows* the peer, so it is visible without being noisy.
+- **Peer address:** until 2026-12 the IPv6 peer was `fdbf:c39a:a943:50::`, the subnet-router
+  anycast address of the /64, inherited from the old ansible `metal_lb_bgp_peer_address_v6`.
+  The UDM's config also had no IPv6 neighbours, so the session never came up.
+- **UDM side:** `resources/bgp.conf` lists the nodes by their SLAAC ULA addresses in a
+  separate `METALLB6` peer group. These are the same addresses as `node_ipv6` in
+  `resources/my-cluster/inventory.yml`. They are stable-privacy addresses, constant for as
+  long as the node's NetworkManager secret and the ULA prefix are unchanged. **A
+  reinstalled node gets a new one**, and then both files need updating. Upload
+  `bgp.conf` **before** pushing a peer change here, or `MetalLBBGPSessionDown` fires while
+  the UDM still refuses the session.
+- **Source address:** the kernel picks the node's SLAAC ULA as the session source. On the
+  control-plane leader, kube-vip's `fdbf:c39a:a943:50::20/128` is deprecated
+  (`preferred_lft 0`), so it is never chosen.
+- **Pool inside the Server VLAN:** `ipv6-pool` (`fdbf:c39a:a943:50::30-39`) sits inside the
+  Server VLAN's /64, like the IPv4 pool sits inside `10.10.50.0/24`. The UDM's zone firewall
+  assigns the *destination* zone by subnet (`UBIOS6CUSTOM2_subnets` = this /64), so the
+  addresses get exactly the Server-zone rules. A separate routed /64 was tried on
+  2026-12-02 and dropped: it belongs to no network, so the UDM files it under WAN, where
+  Internal, Restricted, Hotspot and VPN all end in ACCEPT.
+- **Reaching the pool from the Server VLAN:** a non-node host on the Server VLAN sees the
+  addresses as on-link and asks for them with ARP/NDP, which nobody answers. Such a host
+  needs explicit /32 and /128 routes via the UDM; the UNVR gets them from
+  `setup_unvr.yml` in Ansible-Playbooks.
+- **Monitoring:** `MetalLBBGPSessionDown` covers both families, and the frr liveness probe
+  checks the IPv6 connected route too (see below).
 
 ## FRR liveness probe
 
@@ -130,6 +143,9 @@ bgpd then reported `No path to specified Neighbor` and never reconnected.
 
 The probe fails only when kernel `operstate` is `up` **and** zebra's *connected*
 `10.10.50.0/24` route is not selected and installed (`C>*` in `show ip route connected`).
+The same goes for `fdbf:c39a:a943:50::/64`, which resolves the IPv6 peer. That check only
+applies while the kernel holds a SLAAC /64 address in the prefix; after a link flap the
+address comes back only with the next RA.
 It has to be the connected entry. bgpd resolves the UDM peer only through that one, and
 during the second switch update that day, archer also had a kernel-learned copy of the
 route that was active. An earlier version of the probe grepped the route JSON for
