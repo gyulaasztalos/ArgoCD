@@ -1,0 +1,21 @@
+---
+# Strategic merge patch for the rancher Deployment rendered by the chart. It is
+# not a manifest on its own: kustomization.yaml lists it under `patches:`, and
+# kustomize merges it into the chart output before ArgoCD applies anything.
+#
+# The chart hardcodes maxSurge 1 / maxUnavailable 0 for a single replica, so a
+# rollout starts the new pod before stopping the old one. With
+# `antiAffinity: required` that new pod needs room for its full request on a
+# different node, and its rancher-critical priority lets it preempt other pods
+# to get it. This patch stops the old pod first instead, so the new one takes
+# its place. Rancher is down for a few minutes during each rollout.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: rancher
+spec:
+  strategy:
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 0
+      maxUnavailable: 1

@@ -166,6 +166,19 @@ Merges are slow on purpose. Renovate merges only during its own runs, every few 
 
 How it shows: right after a merge, a node's pod working set jumps by ~1 GiB without any pod growing, because the rollout's new pods (e.g. authentik server + worker) both landed there. MemAvailable sits under 1 GiB with 150–300 faults/s for hours, then k3s on that node stalls and the watch cascade takes down the other servers. Compare `sum(container_memory_working_set_bytes{node="<n>",container!=""})` before and after the merge, and where the moved pods ran before.
 
+### Rancher rollout preempts a pod onto a control-plane node
+`control-plane-swap-thrash-follows-watches`
+
+Seen on 2026-12-01 at 05:52 CET, after the rancher 2.16.0 merge.
+
+The rancher chart hardcodes `maxSurge: 1` / `maxUnavailable: 0` for one replica, and values set `antiAffinity: required`. So the new pod must fit on a node other than archer, with its 1648Mi request. When none has room, its `rancher-critical` priority preempts a priority-0 pod (paperless-ngx-0 that time). That pod and Rancher's ~1 GiB startup land on control-plane nodes, and the watch cascade follows.
+
+How it shows:
+- A rancher ReplicaSet change in the git merges, followed within minutes by k3s restarts on all servers.
+- A priority-0 pod suddenly on another node (the `Preempted` event is gone after an hour; compare `kube_pod_info` by node).
+
+The battery's "WOULD NOT FIT" line for the rancher pod means the next Rancher rollout will preempt.
+
 ### Rancher working-set creep
 `rancher-limit-thrash-and-kubeversion-gate`
 

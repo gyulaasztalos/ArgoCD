@@ -1,0 +1,22 @@
+---
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# Rancher is rendered through kustomize (not ArgoCD's native Helm source) for one
+# reason: the chart hardcodes the Deployment strategy to maxSurge 1 /
+# maxUnavailable 0 for a single replica, and only kustomize can change it after
+# Helm has rendered. See patches/rollout-strategy.yaml.
+# This needs `kustomize.buildOptions: --enable-helm` in argocd-cm
+# (apps/argocd/values.yaml). Renovate's kustomize manager bumps `version` below.
+helmCharts:
+  - name: rancher
+    repo: https://releases.rancher.com/server-charts/latest
+    version: 2.16.0
+    # Must stay "rancher": the same release name ArgoCD's Helm source used, so
+    # nothing gets renamed/pruned.
+    releaseName: rancher
+    namespace: cattle-system
+    valuesFile: values.yaml
+
+patches:
+  - path: patches/rollout-strategy.yaml
