@@ -434,9 +434,10 @@ services:
     externalTrafficPolicy: Local
     ipFamilyPolicy: RequireDualStack
     ipFamilies:
-      - IPv4
       - IPv6
+      - IPv4
     annotations:
+      argocd.argoproj.io/sync-options: Force=true,Replace=true
       metallb.io/allow-shared-ip: "true"
       metallb.io/loadBalancerIPs: "10.10.50.32,fdbf:c39a:a943:50::32"
     ports:
@@ -454,9 +455,10 @@ services:
     externalTrafficPolicy: Local
     ipFamilyPolicy: RequireDualStack
     ipFamilies:
-      - IPv4
       - IPv6
+      - IPv4
     annotations:
+      argocd.argoproj.io/sync-options: Force=true,Replace=true
       metallb.io/allow-shared-ip: "true"
       metallb.io/loadBalancerIPs: "10.10.50.32,fdbf:c39a:a943:50::32"
     ports:

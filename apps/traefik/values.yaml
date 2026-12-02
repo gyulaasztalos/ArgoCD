@@ -1213,6 +1213,7 @@ service:
   single: true
   # -- Additional annotations applied to both TCP and UDP services (e.g. for cloud provider specific config)
   annotations:
+    argocd.argoproj.io/sync-options: Force=true,Replace=true
     metallb.io/loadBalancerIPs: "10.10.50.30,fdbf:c39a:a943:50::30"
   # -- Additional annotations for TCP service only
   annotationsTCP: {}
@@ -1227,8 +1228,8 @@ service:
     externalTrafficPolicy: Local
     ipFamilyPolicy: RequireDualStack
     ipFamilies:
-      - IPv4
       - IPv6
+      - IPv4
   # -- Can be used to create multiple Service.
   # See EXAMPLES.md for more details.
   additionalServices: {}

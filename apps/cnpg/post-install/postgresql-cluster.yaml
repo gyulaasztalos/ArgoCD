@@ -106,14 +106,14 @@ spec:
               externalTrafficPolicy: Local
               ipFamilyPolicy: RequireDualStack
               ipFamilies:
-                - IPv4
                 - IPv6
+                - IPv4
               ports:
                 - name: postgres
                   port: 5432
                   targetPort: 5432
                   protocol: TCP
-          updateStrategy: patch
+          updateStrategy: replace
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       enabled: true

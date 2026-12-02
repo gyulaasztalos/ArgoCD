@@ -120,6 +120,12 @@ services:
   - name: whoami
     enabled: true
     type: ClusterIP
+    ipFamilyPolicy: PreferDualStack
+    ipFamilies:
+      - IPv6
+      - IPv4
+    annotations:
+      argocd.argoproj.io/sync-options: Force=true,Replace=true
     ports:
       - name: http
         port: 80

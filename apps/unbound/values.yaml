@@ -625,8 +625,10 @@ services:
     type: ClusterIP
     ipFamilyPolicy: PreferDualStack
     ipFamilies:
-      - IPv4
       - IPv6
+      - IPv4
+    annotations:
+      argocd.argoproj.io/sync-options: Force=true,Replace=true
     ports:
       - name: dns-udp
         protocol: UDP

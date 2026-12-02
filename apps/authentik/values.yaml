@@ -107,8 +107,8 @@ global:
   # See configuration options at https://goauthentik.io/docs/installation/configuration/
   # @default -- `[]` (See [values.yaml])
   env:
-    - name: AUTHENTIK_REVERSE_PROXY_ADDRESSES
-      value: "10.42.0.0/16"
+    - name: AUTHENTIK_LISTEN__TRUSTED_PROXY_CIDRS
+      value: "10.42.0.0/16,fdbf:c39a:a943:4200::/56,127.0.0.0/8,::1/128"
     # - name: AUTHENTIK_VAR_NAME
     #   value: VALUE
     # - name: AUTHENTIK_VAR_OTHER
