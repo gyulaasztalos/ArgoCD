@@ -27,7 +27,7 @@ namespace: cake-order
 image:
   repository: asztalosgyula/cake-order
   # renovate: datasource=docker depName=asztalosgyula/cake-order
-  tag: 1.4.10
+  tag: 1.5.0
   pullPolicy: IfNotPresent
 
 # -----------------------------------------------------------------------------
@@ -157,6 +157,20 @@ env:
     value: https://umami.local.asztalos.net/script.js
   - name: ANALYTICS_WEBSITE_ID
     value: "eee307fe-35fe-481a-be39-a443c416ea6d"
+  # Cloudflare Turnstile (managed mode) on the offer form. The site key is public
+  # (it is rendered into the page); the secret comes from 1Password. `optional`
+  # keeps pods starting if the field is missing: the app then simply runs
+  # without Turnstile (it needs enabled + both keys).
+  - name: TURNSTILE_ENABLED
+    value: "true"
+  - name: TURNSTILE_SITE_KEY
+    value: 0x4AAAAAAGeBpS0o1r3bm-He
+  - name: TURNSTILE_SECRET_KEY
+    valueFrom:
+      secretKeyRef:
+        name: cake-order-app-secret
+        key: turnstile_secret_key
+        optional: true
 
 configMaps: []
 
@@ -194,6 +208,7 @@ externalSecrets:
           smtp_password: "{{ .smtp_password }}"
           rate_hash_salt: "{{ .rate_hash_salt }}"
           intake_token: "{{ .intake_token }}"
+          turnstile_secret_key: "{{ .turnstile_secret_key }}"
     data:
       - secretKey: smtp_user
         remoteRef:
@@ -211,6 +226,10 @@ externalSecrets:
         remoteRef:
           key: cake-order-app
           property: intake_token
+      - secretKey: turnstile_secret_key
+        remoteRef:
+          key: cake-order-app
+          property: turnstile_secret_key
   # Cloudflare tunnel token, consumed by the cloudflared Deployment (the escape-
   # hatch template). From the cake-order-app 1Password item.
   - name: cake-order-tunnel-secret
