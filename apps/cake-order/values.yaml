@@ -459,7 +459,7 @@ services:
 
 # -----------------------------------------------------------------------------
 # IngressRoute — the internal LAN route. PUBLIC app: deliberately NO authentik
-# (abuse control is in the app), only the hardened default-headers middleware.
+# (abuse control is in the app), only the cake-order-headers middleware below.
 # Public traffic arrives via the cloudflared tunnel (post-install), not here.
 # -----------------------------------------------------------------------------
 ingressRoute:
@@ -472,7 +472,7 @@ ingressRoute:
       port: 80
       priority: 10
       middlewares:
-        - name: default-headers
+        - name: cake-order-headers
           namespace: traefik
 
 # -----------------------------------------------------------------------------
@@ -608,10 +608,27 @@ database:
   template: template0
 
 # -----------------------------------------------------------------------------
-# middlewares — cake-order uses the shared `default-headers` (referenced by the
-# IngressRoute); it defines no app-specific Middleware of its own.
+# middlewares (common >= 0.6.0) — cake-order-headers (traefik ns), referenced by
+# the IngressRoute above. Unlike the shared default-headers it sets NO
+# Content-Security-Policy and NO Referrer-Policy: the app sends its own strict,
+# self-only CSP (Turnstile/analytics origins included) and no-referrer, and a
+# Traefik headers middleware would overwrite them. It adds only what the app
+# leaves to the ingress: HSTS, nosniff, X-Frame-Options DENY (matching the app's
+# frame-ancestors 'none'), and X-Forwarded-Proto toward the app.
 # -----------------------------------------------------------------------------
-middlewares: []
+middlewares:
+  - name: cake-order-headers
+    namespace: traefik
+    spec:
+      headers:
+        contentTypeNosniff: true
+        forceSTSHeader: true
+        stsIncludeSubdomains: true
+        stsPreload: true
+        stsSeconds: 15552000
+        customFrameOptionsValue: DENY
+        customRequestHeaders:
+          X-Forwarded-Proto: https
 
 # -----------------------------------------------------------------------------
 # cloudflared (escape-hatch template, charts/cake-order/templates/cloudflared.yaml)
