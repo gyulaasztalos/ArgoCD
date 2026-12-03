@@ -32,11 +32,11 @@ This repository contains Kubernetes manifests for managing my HomeLab infrastruc
 - **Server VLAN:** `10.10.50.0/24`
 - **Local domain:** `local.asztalos.net`
 - **Worker Node IPs:**
-  - `10.10.50.21`
+  - `10.10.50.21`, `fdbf:c39a:a943:50::21`
 - **Control Plane Node IPs:**
-  - `10.10.50.22`
-  - `10.10.50.23`
-  - `10.10.50.24`
+  - `10.10.50.22`, `fdbf:c39a:a943:50::22`
+  - `10.10.50.23`, `fdbf:c39a:a943:50::23`
+  - `10.10.50.24`, `fdbf:c39a:a943:50::24`
 - **Key Services:**
   - MetalLB range: `10.10.50.30-39`
   - Traefik LB: `10.10.50.30`

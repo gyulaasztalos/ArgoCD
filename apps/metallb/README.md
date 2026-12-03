@@ -112,14 +112,15 @@ IPv6 routes. frr-k8s activates each neighbour only for its own family, so the si
 - **Peer address:** until 2026-12 the IPv6 peer was `fdbf:c39a:a943:50::`, the subnet-router
   anycast address of the /64, inherited from the old ansible `metal_lb_bgp_peer_address_v6`.
   The UDM's config also had no IPv6 neighbours, so the session never came up.
-- **UDM side:** `resources/bgp.conf` lists the nodes by their SLAAC ULA addresses in a
-  separate `METALLB6` peer group. These are the same addresses as `node_ipv6` in
-  `resources/my-cluster/inventory.yml`. They are stable-privacy addresses, constant for as
-  long as the node's NetworkManager secret and the ULA prefix are unchanged. **A
-  reinstalled node gets a new one**, and then both files need updating. Upload
-  `bgp.conf` **before** pushing a peer change here, or `MetalLBBGPSessionDown` fires while
-  the UDM still refuses the session.
-- **Source address:** the kernel picks the node's SLAAC ULA as the session source. On the
+- **UDM side:** `resources/bgp.conf` lists the nodes by their ULA addresses
+  `fdbf:c39a:a943:50::21-24` in a separate `METALLB6` peer group. These are the same
+  addresses as `node_ipv6` in `resources/my-cluster/inventory.yml`. They are still SLAAC
+  addresses, but in EUI-64 mode with a fixed token (`ipv6_token` in Ansible-Playbooks), so
+  a reinstalled node gets the same one back. Until 2026-12 they were stable-privacy
+  addresses, which change with the node's NetworkManager secret or connection UUID.
+  Upload `bgp.conf` **before** pushing a peer change here, or `MetalLBBGPSessionDown`
+  fires while the UDM still refuses the session.
+- **Source address:** the kernel picks the node's ULA as the session source. On the
   control-plane leader, kube-vip's `fdbf:c39a:a943:50::20/128` is deprecated
   (`preferred_lft 0`), so it is never chosen.
 - **One pool for both families:** MetalLB gives a dual-stack Service its two addresses only
