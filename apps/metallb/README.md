@@ -114,10 +114,10 @@ IPv6 routes. frr-k8s activates each neighbour only for its own family, so the si
   The UDM's config also had no IPv6 neighbours, so the session never came up.
 - **UDM side:** `resources/bgp.conf` lists the nodes by their ULA addresses
   `fdbf:c39a:a943:50::21-24` in a separate `METALLB6` peer group. These are the same
-  addresses as `node_ipv6` in `resources/my-cluster/inventory.yml`. They are still SLAAC
-  addresses, but in EUI-64 mode with a fixed token (`ipv6_token` in Ansible-Playbooks), so
-  a reinstalled node gets the same one back. Until 2026-12 they were stable-privacy
-  addresses, which change with the node's NetworkManager secret or connection UUID.
+  addresses as `node_ipv6` in `resources/my-cluster/inventory.yml`. They are assigned
+  statically by Ansible-Playbooks (`ipv6_token`), so a reinstalled node gets the same one
+  back. Until 2026-12 they were stable-privacy SLAAC addresses, which change with the
+  node's NetworkManager secret or connection UUID.
   Upload `bgp.conf` **before** pushing a peer change here, or `MetalLBBGPSessionDown`
   fires while the UDM still refuses the session.
 - **Source address:** the kernel picks the node's ULA as the session source. On the
