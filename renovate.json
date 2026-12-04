@@ -61,6 +61,7 @@
     }
   ],
   "platformAutomerge": false,
+  "rebaseWhen": "conflicted",
   "argocd": {
     "managerFilePatterns": [
       "/application\\.yaml$/"
