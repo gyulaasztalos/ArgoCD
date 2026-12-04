@@ -316,7 +316,7 @@ livenessProbe:
 # -----------------------------------------------------------------------------
 initContainers:
   - name: get-flood-for-transmission
-    image: alpine:3.24
+    image: alpine:3.25
     imagePullPolicy: IfNotPresent
     resources:
       requests:
