@@ -169,7 +169,7 @@ externalSecrets:
 # -----------------------------------------------------------------------------
 initContainers:
   - name: add-netatmo-token
-    image: alpine:3.24
+    image: alpine:3.25
     imagePullPolicy: IfNotPresent
     securityContext:
       readOnlyRootFilesystem: true
