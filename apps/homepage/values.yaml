@@ -131,7 +131,7 @@ configMaps:
               description: ""
           - rclone:
             - icon: rclone
-              href: http://unvr-pro.local.asztalos.net:5572
+              href: http://unvr-pro.local.asztalos.net:5580
               description: ""
 
       kubernetes.yaml: |
