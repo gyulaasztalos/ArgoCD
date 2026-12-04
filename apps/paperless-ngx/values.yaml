@@ -124,6 +124,7 @@ configMaps:
       PAPERLESS_POST_CONSUME_SCRIPT: "/usr/src/paperless/scripts/notification.sh"
       PAPERLESS_CONSUMPTION_DIR: "/usr/src/paperless/consume"
       PAPERLESS_CONSUMER_POLLING_INTERVAL: "60"
+      GRANIAN_WORKERS_MAX_RSS: "400"
   - name: paperless-ngx-notification-script
     files:
       notification.sh: |

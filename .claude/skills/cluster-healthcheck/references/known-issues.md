@@ -161,6 +161,17 @@ Merges are slow on purpose. Renovate merges only during its own runs, every few 
 
 How it shows: right after a merge, a node's pod working set jumps by ~1 GiB without any pod growing, because the rollout's new pods (e.g. authentik server + worker) both landed there. MemAvailable sits under 1 GiB with 150–300 faults/s for hours, then k3s on that node stalls and the watch cascade takes down the other servers. Compare `sum(container_memory_working_set_bytes{node="<n>",container!=""})` before and after the merge, and where the moved pods ran before.
 
+### Paperless web worker growth on a control-plane node
+`control-plane-swap-thrash-follows-watches`
+
+Seen on 2026-12-03, cheryl: 18:20 CET growth, 19:07 k3s death.
+
+paperless-ngx-0 (req 768Mi) has a granian web worker that grows by hundreds of MiB while it serves document views in the UI, and it **keeps** the memory (RSS ~550 → ~930 MiB, flat for hours). It happened right after consuming new documents, which is when they get looked at. That load arrives with no merge or rollout in git. On a control-plane node that already holds the most watches, it pushes MemAvailable under 1 GiB and leads to node-wide major faults and `leaderelection lost for k3s-etcd`. OCR was *not* involved: the invoices had a text layer.
+
+How it shows:
+- The paperless pod's RSS (not cache) steps up minutes after "Consuming …" lines, at the moments of Django `StreamingHttpResponse` warnings (document downloads/previews), then stays flat.
+- The pod's own logs are lost on a pod replacement. Loki keeps them: `{namespace="paperless-ngx"}`.
+
 ### Rancher rollout preempts a pod onto a control-plane node
 `control-plane-swap-thrash-follows-watches`
 
