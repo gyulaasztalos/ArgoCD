@@ -1,0 +1,44 @@
+---
+# Read-only access to the wildcard certificate for the bare-metal Pi-hole host,
+# which copies it into Pi-hole daily. The token is stored in 1Password as
+# kubernetes/pihole-cert-reader; delete the token Secret to revoke it.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: pihole-cert-reader
+  namespace: cert-manager
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: pihole-cert-reader
+  namespace: cert-manager
+rules:
+  - apiGroups: [""]
+    resources: [secrets]
+    resourceNames: [local-asztalos-net-tls]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: pihole-cert-reader
+  namespace: cert-manager
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: pihole-cert-reader
+subjects:
+  - kind: ServiceAccount
+    name: pihole-cert-reader
+    namespace: cert-manager
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pihole-cert-reader-token
+  namespace: cert-manager
+  annotations:
+    kubernetes.io/service-account.name: pihole-cert-reader
+type: kubernetes.io/service-account-token
