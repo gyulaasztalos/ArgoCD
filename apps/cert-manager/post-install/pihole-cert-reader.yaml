@@ -1,7 +1,7 @@
 ---
 # Read-only access to the wildcard certificate for the bare-metal Pi-hole host,
 # which copies it into Pi-hole daily. The token is stored in 1Password as
-# kubernetes/pihole-cert-reader; delete the token Secret to revoke it.
+# kubernetes/pihole-cert-reader-token; delete the token Secret to revoke it.
 apiVersion: v1
 kind: ServiceAccount
 metadata:
