@@ -21,7 +21,7 @@ namespace: cake-pricing
 image:
   repository: asztalosgyula/cake-pricing
   # renovate: datasource=docker depName=asztalosgyula/cake-pricing
-  tag: 1.28.5
+  tag: 1.28.6
   pullPolicy: IfNotPresent
 
 controller:
