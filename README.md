@@ -89,7 +89,7 @@ This repository contains Kubernetes manifests for managing my HomeLab infrastruc
 - Rancher (use it only for read-only access or ephemeral changes)
 - Nginx (testing)
 - whoami (testing)
-- Pi-Hole + Unbound (DNS with TLS forwarding to Cloudflare DNS) + nebula-sync
+- Pi-Hole + Unbound (recursive DNS resolver) + nebula-sync
 - Transmission
 - Flexget
 - Homebridge (with multus macvlan interface)

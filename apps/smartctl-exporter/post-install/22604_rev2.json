@@ -172,7 +172,7 @@
             "uid": "Prometheus"
           },
           "editorMode": "code",
-          "expr": "avg(smartctl_device_temperature{nodename=~\"$node\", device=~\"$disk\"} * on(nodename, device) group_left(interface,serial_number,model_name) smartctl_device{interface=~\"$type\",serial_number=~\"$serial_number\",model_name=~\"$device_model\"}) by (nodename,device,model_name)",
+          "expr": "avg(smartctl_device_temperature{nodename=~\"$node\", device=~\"$disk\", temperature_type=\"current\"} * on(nodename, device) group_left(interface,serial_number,model_name) smartctl_device{interface=~\"$type\",serial_number=~\"$serial_number\",model_name=~\"$device_model\"}) by (nodename,device,model_name)",
           "format": "time_series",
           "hide": false,
           "instant": false,
