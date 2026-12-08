@@ -5240,6 +5240,20 @@ prometheus:
         static_configs:
           - targets:
             - 'raspberrypi.local.asztalos.net:9100'
+      # SMART data of hosts outside the cluster; nodename feeds the smartctl dashboards
+      - job_name: 'smartctl-exporter-hosts'
+        scrape_interval: 60s
+        scrape_timeout: 30s
+        static_configs:
+          - targets:
+            - 'unvr-pro.local.asztalos.net:9633'
+            labels:
+              nodename: 'unvr-pro'
+          # A UniFi policy opens 9633 on the gateway for the cluster VLAN
+          - targets:
+            - 'udmpro.local.asztalos.net:9633'
+            labels:
+              nodename: 'udmpro'
     # - job_name: kube-etcd
     #   kubernetes_sd_configs:
     #     - role: node

@@ -83,7 +83,8 @@ prometheusRules:
     smartCTLDeviceStatus:
       enabled: true
       alert: SmartCTLDeviceStatus
-      expr: smartctl_device_status != 1
+      # The exporter calls the SMART overall-health result smartctl_device_smart_status
+      expr: smartctl_device_smart_status != 1
       for: 1m
       annotations:
         summary: Device has bad status
@@ -108,6 +109,36 @@ prometheusRules:
       annotations:
         summary: Device has temperature higher than 70°C
         description: Device {{ $labels.device }} on instance {{ $labels.instance }} has temperature higher than 70°C
+      labels:
+        severity: warning
+    # SATA disks: sectors that can't be read right now
+    smartCTLDeviceUnreadableSectors:
+      enabled: true
+      alert: SmartCTLDeviceUnreadableSectors
+      expr: smartctl_device_attribute{attribute_id=~"197|198", attribute_value_type="raw"} > 0
+      for: 1m
+      annotations:
+        summary: Device has unreadable sectors
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} has {{ $value }} {{ $labels.attribute_name }}
+      labels:
+        severity: critical
+    # SATA disks: error counters that only grow; fires for an hour after each new error
+    smartCTLDeviceErrorCountIncreased:
+      enabled: true
+      alert: SmartCTLDeviceErrorCountIncreased
+      expr: delta(smartctl_device_attribute{attribute_id=~"5|187|188|199", attribute_value_type="raw"}[1h]) > 0
+      annotations:
+        summary: Device error counter went up
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} has new {{ $labels.attribute_name }} errors
+      labels:
+        severity: warning
+    smartCTLDeviceErrorLogIncreased:
+      enabled: true
+      alert: SmartCTLDeviceErrorLogIncreased
+      expr: delta(smartctl_device_error_log_count[1h]) > 0
+      annotations:
+        summary: Device logged new errors
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} has new entries in its {{ $labels.error_log_type }} error log
       labels:
         severity: warning
 

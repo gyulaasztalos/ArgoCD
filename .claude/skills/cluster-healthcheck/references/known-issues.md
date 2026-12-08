@@ -172,6 +172,17 @@ How it shows:
 - The paperless pod's RSS (not cache) steps up minutes after "Consuming …" lines, at the moments of Django `StreamingHttpResponse` warnings (document downloads/previews), then stays flat.
 - The pod's own logs are lost on a pod replacement. Loki keeps them: `{namespace="paperless-ngx"}`.
 
+### fleet-agent eviction loop under node memory pressure
+`control-plane-swap-thrash-follows-watches`
+
+Seen on 2026-12-07, lana: 163 evictions in 52 min (00:12–01:04 CET).
+
+`cattle-fleet-local-system/fleet-agent` is deployed by Rancher, not ArgoCD, as a BestEffort pod with no requests. Under MemoryPressure the kubelet evicts it first, the Deployment recreates it, it lands on the same node, and it is evicted again about every 20 s. That piles API churn onto an apiserver that is already struggling.
+
+How it shows: the battery's evictions plus `max by (namespace,pod)(kube_pod_status_reason{reason="Evicted"})` count hundreds of `fleet-agent-*` pods. KubeNodeEviction fires for the node.
+
+The kubelet refuses to admit BestEffort pods while the node has MemoryPressure, which is why each replacement dies at once. **The owner decided on 2026-12-07 not to pursue this:** neither the Rancher chart (2.16.0) nor the fleet chart it installs (0.17.0) has a fleet-agent resources value. Report it as a symptom of the node pressure; don't propose a fix unless a chart release adds that value.
+
 ### Rancher rollout preempts a pod onto a control-plane node
 `control-plane-swap-thrash-follows-watches`
 
