@@ -4,11 +4,11 @@
 # layered over the generic homelab-charts/charts/cake-pricing chart.
 #
 # This file is the COMPLETE, reviewable contract for the CORE workload: the app
-# Deployment, Service, IngressRoute, three app ExternalSecrets (postgres/intake/
-# calendar), and the ServiceMonitor.
+# Deployment, Service, IngressRoute, four app ExternalSecrets (postgres/intake/
+# calendar/receipts), and the ServiceMonitor.
 #
 # The chart now renders every mandatory resource: the app Deployment, Service,
-# IngressRoute, the four ExternalSecrets, the ServiceMonitor, the migrate Job
+# IngressRoute, the five ExternalSecrets, the ServiceMonitor, the migrate Job
 # (PreSync hook), the price-sync CronJob, the CNPG Database (databases ns) and the
 # cake-pricing-headers Middleware (traefik ns) — all via common 0.6.0 contracts.
 # Only the PrometheusRule remains in apps/cake-pricing/post-install/.
@@ -61,7 +61,7 @@ ports:
     name: http
 
 # -----------------------------------------------------------------------------
-# Configuration — all via env. DB + intake + calendar tokens from the three
+# Configuration — all via env. DB + intake + calendar + receipts tokens from the four
 # ExternalSecrets below (the SMTP secret is used only by the price-sync CronJob,
 # which lives in post-install).
 # -----------------------------------------------------------------------------
@@ -94,6 +94,13 @@ env:
       secretKeyRef:
         name: cake-pricing-calendar-secret
         key: calendar_token
+  # Bearer token for POST /api/purchases/receipts — the chef's iOS Shortcut that
+  # shares a MySPAR receipt PDF straight in (see the /api/purchases/receipts route).
+  - name: RECEIPTS_TOKEN
+    valueFrom:
+      secretKeyRef:
+        name: cake-pricing-receipts-secret
+        key: receipts_token
 
 configMaps: []
 
@@ -146,6 +153,19 @@ externalSecrets:
         remoteRef:
           key: cake-pricing-app
           property: calendar_token
+  - name: cake-pricing-receipts-secret
+    refreshInterval: 1h
+    target:
+      template:
+        engineVersion: v2
+        type: Opaque
+        data:
+          receipts_token: "{{ .receipts_token }}"
+    data:
+      - secretKey: receipts_token
+        remoteRef:
+          key: cake-pricing-app
+          property: receipts_token
   # SMTP creds for the price-sync report e-mail; reuses cake-order's iCloud account
   # (same 1Password item) so the two apps can't drift. Consumed by the CronJob.
   - name: cake-pricing-smtp-secret
@@ -232,6 +252,12 @@ services:
 #     Authentik's browser forward-auth, so this SKIPS authentik and keeps only the
 #     custom headers middleware; the path embeds an unguessable CALENDAR_TOKEN the
 #     app verifies (anything else under /calendar/ 404s).
+#   - /api/purchases/receipts (priority 20): the chef's iOS Shortcut posts a
+#     MySPAR receipt PDF from the share sheet. A Shortcut has no browser session
+#     either, so this also SKIPS authentik; the app requires
+#     `Authorization: Bearer RECEIPTS_TOKEN` (wrong → 401, unset → 503). The token
+#     can only import receipts — narrower than an Authentik app password, which
+#     would open the whole app.
 #   - catch-all (priority 10): authentik + the custom headers middleware.
 # `cake-pricing-headers` is a per-app copy of default-headers with referrerPolicy
 # same-origin (so the forms' return_to works); it lives in post-install (traefik ns).
@@ -244,6 +270,13 @@ ingressRoute:
   routes:
     - host: torta.local.asztalos.net
       pathPrefix: /calendar/
+      port: 80
+      priority: 20
+      middlewares:
+        - name: cake-pricing-headers
+          namespace: traefik
+    - host: torta.local.asztalos.net
+      pathPrefix: /api/purchases/receipts
       port: 80
       priority: 20
       middlewares:

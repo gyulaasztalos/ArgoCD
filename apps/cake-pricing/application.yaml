@@ -15,7 +15,7 @@ spec:
       ref: config
     # 2) the homelab-charts monorepo — the cake-pricing wrapper chart + `common`.
     #    Renders every mandatory resource (common 0.6.0): the app Deployment,
-    #    Service, IngressRoute, the four ExternalSecrets, the ServiceMonitor, the
+    #    Service, IngressRoute, the five ExternalSecrets, the ServiceMonitor, the
     #    migrate Job (PreSync hook), the price-sync CronJob, the CNPG Database and
     #    the cake-pricing-headers Middleware.
     - repoURL: 'https://github.com/gyulaasztalos/homelab-charts.git'
