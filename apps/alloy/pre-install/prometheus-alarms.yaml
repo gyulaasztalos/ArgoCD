@@ -25,14 +25,46 @@ spec:
             summary: "Alloy metrics endpoint unreachable"
             description: "Prometheus cannot reach Alloy's /metrics exporter. Alloy may not be running or scraping logs."
 
-        # 2. Alloy ingest errors
-        - alert: AlloyLogCollectionErrors
-          expr: alloy_ingest_errors_total > 0
-          for: 2m
+        # 2. Logs dropped: Loki rejected entries after retries, so they are lost.
+        #    A one-off burst (e.g. while Loki restarts) clears within 10m and
+        #    never reaches the 15m "for"; only sustained loss fires.
+        - alert: AlloyLokiEntriesDropped
+          expr: sum by (instance, pod) (increase(loki_write_dropped_entries_total{job="alloy"}[10m])) > 0
+          for: 15m
           labels:
             severity: critical
             namespace: alloy
             app: alloy
           annotations:
-            summary: "Alloy log collection encountered errors"
-            description: "Alloy self-exported error metrics are nonzero. Check Alloy subsystem logs."
+            summary: "Alloy is dropping log entries"
+            description: "Alloy {{ with $labels.pod }}{{ . }}{{ else }}{{ $labels.instance }}{{ end }} dropped {{ $value | humanize }} log entries in the last 10m: Loki keeps rejecting its pushes. Check Alloy's loki.write errors and Loki's limits."
+
+        # 3. Metrics lost: Prometheus rejected remote-write samples for good
+        #    (retryable failures show up as retries, not here). Same 15m rule
+        #    as above, so a single burst does not fire.
+        - alert: AlloyRemoteWriteSamplesFailed
+          expr: sum by (instance, pod) (increase(prometheus_remote_storage_samples_failed_total{job="alloy"}[10m])) > 0
+          for: 15m
+          labels:
+            severity: critical
+            namespace: alloy
+            app: alloy
+          annotations:
+            summary: "Alloy remote-write samples are failing"
+            description: "Alloy {{ with $labels.pod }}{{ . }}{{ else }}{{ $labels.instance }}{{ end }} failed to send {{ $value | humanize }} samples in the last 10m. Check Alloy's prometheus.remote_write errors and Prometheus' logs."
+
+    # Hosts outside the cluster that push through their own Alloy. Prometheus
+    # never scrapes them, so no `up == 0` ever appears when they stop: watch
+    # for their series going missing instead.
+    - name: alloy-pushed-hosts
+      rules:
+        - alert: HomeAssistantYellowNotReporting
+          expr: absent(up{job="node-exporter", instance="homeassistant"})
+          for: 10m
+          labels:
+            severity: critical
+            namespace: alloy
+            app: alloy
+          annotations:
+            summary: "Home Assistant Yellow stopped sending metrics"
+            description: "No node metrics from the Yellow for 15+ minutes. Either the Yellow is down or its Grafana Alloy add-on stopped. Uptime Kuma runs on the Yellow, so it cannot report this itself."
