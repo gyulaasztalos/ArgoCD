@@ -5254,6 +5254,11 @@ prometheus:
             - 'udmpro.local.asztalos.net:9633'
             labels:
               nodename: 'udmpro'
+          # Local add-on "smartctl exporter" on the HA Yellow (/addons/smartctl_exporter)
+          - targets:
+            - 'homeassistant.local.asztalos.net:9633'
+            labels:
+              nodename: 'homeassistant'
     # - job_name: kube-etcd
     #   kubernetes_sd_configs:
     #     - role: node
