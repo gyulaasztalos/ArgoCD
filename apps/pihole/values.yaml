@@ -611,7 +611,7 @@ podAnnotations:
 # -- any initContainers you might want to run before starting pihole
 extraInitContainers:
   - name: update-adlists
-    image: curlimages/curl:8.23.0
+    image: curlimages/curl:8.24.0
     securityContext:
       runAsUser: 0  # Run as root to write freely
       runAsGroup: 0
