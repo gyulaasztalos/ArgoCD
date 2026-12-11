@@ -28,5 +28,8 @@ spec:
     server: https://kubernetes.default.svc
     namespace: pihole
   syncPolicy:
+    automated:
+      selfHeal: true
+      prune: true
     syncOptions:
       - CreateNamespace=true
