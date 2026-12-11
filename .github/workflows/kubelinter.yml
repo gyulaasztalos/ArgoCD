@@ -21,13 +21,66 @@ jobs:
       #      directory-scan quirk — while each `apps/<app>/` reports correctly.
       # So we install the binary (exit code propagates) and lint each app + the
       # other manifest dirs ONE AT A TIME, aggregating the result.
+      #
+      # The release lookup hits the GitHub API, which answers 403 when the
+      # runner's shared IP is over the unauthenticated rate limit (a rerun lands
+      # on another runner and passes). So the lookup sends the job token (a
+      # per-repo limit, not per-IP), and both downloads are retried with a
+      # growing wait before the step gives up.
       - name: Install kube-linter
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          KL_VERSION="$(curl -fsSL https://api.github.com/repos/stackrox/kube-linter/releases/latest | grep -oP '"tag_name":\s*"\K[^"]+')"
-          curl -fsSL "https://github.com/stackrox/kube-linter/releases/download/${KL_VERSION}/kube-linter-linux.tar.gz" \
-            | tar xz kube-linter
-          sudo install -m 0755 kube-linter /usr/local/bin/kube-linter
+
+          # fetch URL OUTFILE [extra curl args...]
+          # Up to MAX_ATTEMPTS tries, waiting 15s, 30s, 45s, ... in between.
+          # On a failed try the start of the response body is printed, so the
+          # log shows WHY the server refused (e.g. "API rate limit exceeded").
+          fetch()
+          {
+            local URL="${1}"
+            local OUT="${2}"
+            shift 2
+            local MAX_ATTEMPTS=5
+            local ATTEMPT=1
+            local STATUS
+
+            while true
+            do
+              # -w prints the HTTP status; a connection failure prints 000
+              STATUS="$(curl -sSL -o "${OUT}" -w '%{http_code}' "$@" "${URL}" || true)"
+              if [ "${STATUS}" = "200" ]
+              then
+                return 0
+              fi
+
+              echo "::warning::${URL} answered HTTP ${STATUS} (attempt ${ATTEMPT}/${MAX_ATTEMPTS})"
+              head -c 300 "${OUT}" 2>/dev/null || true
+              echo
+
+              if [ "${ATTEMPT}" -ge "${MAX_ATTEMPTS}" ]
+              then
+                echo "::error::giving up on ${URL} after ${MAX_ATTEMPTS} attempts"
+                return 1
+              fi
+
+              sleep $(( ATTEMPT * 15 ))
+              ATTEMPT=$(( ATTEMPT + 1 ))
+            done
+          }
+
+          RELEASE_JSON="${RUNNER_TEMP}/kube-linter-release.json"
+          TARBALL="${RUNNER_TEMP}/kube-linter-linux.tar.gz"
+
+          fetch "https://api.github.com/repos/stackrox/kube-linter/releases/latest" "${RELEASE_JSON}" \
+            -H "Authorization: Bearer ${GH_TOKEN}"
+          KL_VERSION="$(grep -oP '"tag_name":\s*"\K[^"]+' "${RELEASE_JSON}")"
+
+          fetch "https://github.com/stackrox/kube-linter/releases/download/${KL_VERSION}/kube-linter-linux.tar.gz" "${TARBALL}"
+          tar xzf "${TARBALL}" -C "${RUNNER_TEMP}" kube-linter
+
+          sudo install -m 0755 "${RUNNER_TEMP}/kube-linter" /usr/local/bin/kube-linter
           kube-linter version
 
       - name: Run kube-linter (per directory)
