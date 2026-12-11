@@ -475,6 +475,9 @@ serviceMonitor:
   endpoints: []
 
 networkPolicy:
+  rpcClientNamespaces:
+    - homepage
+    - flexget
   rpcClientCidrs:
     - 10.10.10.0/24
     - 10.10.90.0/24
