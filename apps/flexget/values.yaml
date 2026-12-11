@@ -53,7 +53,7 @@ volumeClaimTemplates:
       name: config
     spec:
       accessModes: ["ReadWriteOnce"]
-      storageClassName: longhorn
+      storageClassName: longhorn-temp
       resources:
         requests:
           storage: 500Mi
