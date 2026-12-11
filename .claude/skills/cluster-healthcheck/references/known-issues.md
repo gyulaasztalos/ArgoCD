@@ -118,6 +118,24 @@ CNPG pods carry `plugin-barman-cloud` as an initContainer with `restartPolicy: A
 
 How it shows: after node MemoryPressure, a strict-local volume gets an unschedulable duplicate replica, and its snapshots and backups fail with "BUG: replica should be 1". Look for not-Completed Longhorn backups or a degraded volume.
 
+### Longhorn actual size creeps on a rewrite-heavy volume (snapshot chain)
+`longhorn-move-volume-to-temp-group`
+
+Seen on flexget (and pihole) until 2026-12-11.
+
+`default`-group volumes get a snapshot every 4 h (retain 6) but a filesystem trim only weekly (Sun 05:00). A volume whose app rewrites a database keeps every overwritten block in the snapshot chain. Longhorn's actual size then climbs tens of MiB per day while the filesystem itself barely grows, and the Sunday trim (StorageClass `unmapMarkSnapChainRemoved: enabled`) resets it.
+
+How it shows:
+- LonghornVolumeActualSpaceUsedWarning (>90%) firing late in the week, cleared after Sunday.
+- `longhorn_volume_actual_size_bytes / longhorn_volume_capacity_bytes` far above `kubelet_volume_stats_used_bytes / kubelet_volume_stats_capacity_bytes` for the same PVC.
+- The oldest snapshot of the volume holds most of the space.
+
+The fix is the **`temp` group** (daily backup + daily 01:00 trim, no 4-hourly snapshots), through the `longhorn-temp` StorageClass. Don't make the trim daily for the whole `default` group: every trim drops that volume's local snapshots, and the owner declined that.
+
+A class's group (`recurringJobSelector`) is copied onto a volume only when the volume is created, so changing the class does not move an existing volume. To move one, recreate it as a CSI PVC clone through `longhorn-temp`; the memory note has the two-push, double-clone procedure. A Longhorn UI restore from backup skips the class and lands in `default` (pihole's volume did, 2026-02).
+
+flexget (`config-flexget-0`) and pihole (`pihole`) are in `temp` since 2026-12-11. If either shows this pattern again, check that its Longhorn volume still carries `recurring-job-group.longhorn.io/temp`.
+
 ### frr-k8s BGP not self-healing
 `frrk8s-bgp-no-autoheal`
 
