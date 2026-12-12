@@ -8,7 +8,8 @@
 # in one place.
 #
 # Nothing in unbound.conf / forward-records.conf is homelab-specific (stock
-# upstream tuning + RFC1918 access-control + Cloudflare DoT forwarders), so this
+# upstream tuning + RFC1918 access-control; forward-records.conf is reference only,
+# its include is commented out), so this
 # file is currently identical to the chart's own values.yaml — same situation as
 # vcgen-exporter. It is repeated here on purpose so this file stays the single
 # complete statement of what is deployed.
