@@ -305,6 +305,11 @@ extraEnvVars:
     true,10.43.0.0/16,10.43.0.10,cluster.local
   FTLCONF_dns_listeningMode: 'SINGLE'
   FTLCONF_dns_domain_name: "local.asztalos.net"
+  FTLCONF_dns_dnssec: "true"
+  FTLCONF_misc_dnsmasq_lines: |
+    trust-anchor=local.asztalos.net
+    trust-anchor=cluster.local
+    trust-anchor=3.4.9.a.a.9.3.c.f.b.d.f.ip6.arpa
   FTLCONF_webserver_api_app_sudo: true
   FTLCONF_webserver_port: "80,[::]:80o"
   FTLCONF_MAXDBDAYS: "14"
