@@ -4,7 +4,7 @@ k3s HA cluster on 4× Raspberry Pi 5, managed entirely via GitOps. Entry point: 
 
 ## Cluster
 
-- **Nodes:** 1 worker Archer `10.10.50.21`, 3 control-plane Lana/Pam/Cheryl `10.10.50.22-24`, KubeVIP API `10.10.50.20`; IPv6 `fdbf:c39a:a943:50::21-24` (static, Ansible-Playbooks `ipv6_token`; the GUA stays SLAAC), KubeVIP API IPv6-only `fdbf:c39a:a943:50::20`
+- **Nodes:** 1 worker Archer `10.10.50.21`, 3 control-plane Lana/Pam/Cheryl `10.10.50.22-24`, KubeVIP API `10.10.50.20`; IPv6 `fdbf:c39a:a943:50::21-24` (static, homelab-ansible `general_ipv6_token`; the GUA stays SLAAC), KubeVIP API IPv6-only `fdbf:c39a:a943:50::20`
 - **Networking:** MetalLB BGP `10.10.50.30-39` + `fdbf:c39a:a943:50::30-39`, Traefik `.30`, Pi-Hole `.31`, Flannel (Multus decommissioned — `resources/unused/multus/`)
 - **Storage:** Longhorn (HA), CloudNativePG (PostgreSQL HA), Redis HA
 - **Secrets:** Sealed Secrets + 1Password-Connect + External Secrets Operator + Reflector
@@ -93,4 +93,4 @@ Single-writer databases use a **StatefulSet** (not Deployment) with a Longhorn R
 - flannel (v0.28) ignores a peer's IPv6-only VXLAN endpoint change (`handleUpdateLeaseEvent` only compares IPv4 when IPv4 is unchanged). After a node's IPv6 address changes, the other nodes keep tunnelling to the old one and IPv6 pod traffic to that node is dead until they restart k3s or get `bridge fdb replace <VtepMAC> dev flannel-v6.1 dst <new> self permanent`. flannel takes the first IPv6 address of eth0 (permanent ones first), which is why the node ULA is static.
 - Paperless-NGX requires a manual SQL command after first install — see `apps/paperless-ngx/README.md`
 - High memory pressure on rPi hardware; OOM kills possible under full load
-- Pi 5 `macb` NIC can wedge its transmit queue (`NETDEV WATCHDOG: transmit queue 0 timed out`) — the node stays up with carrier and IP intact but sends nothing, so it is unreachable and cannot be fixed remotely. A **switch port bounce does not clear it**; only a full interface deconfigure/reconfigure does. Tell-tale: ARP *and* IPv6 NDP both `INCOMPLETE` from another node on the same segment. The driver usually self-recovers in ~5s; `nic-watchdog.service` (Ansible-Playbooks, `roles/rpi5_cluster`) handles the cases where it does not.
+- Pi 5 `macb` NIC can wedge its transmit queue (`NETDEV WATCHDOG: transmit queue 0 timed out`) — the node stays up with carrier and IP intact but sends nothing, so it is unreachable and cannot be fixed remotely. A **switch port bounce does not clear it**; only a full interface deconfigure/reconfigure does. Tell-tale: ARP *and* IPv6 NDP both `INCOMPLETE` from another node on the same segment. The driver usually self-recovers in ~5s; `nic-watchdog.service` (homelab-ansible, `roles/rpi5_cluster`) handles the cases where it does not.
