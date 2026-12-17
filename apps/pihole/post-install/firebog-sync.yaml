@@ -21,6 +21,9 @@ data:
   manual-lists.txt: |
     https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
     https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh.txt
+    https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/pro.plus.txt
+    https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt
+    https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/dyndns.txt
     https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/SmartTV.txt
   firebog-sync.py: |
     """Sync the blocklist selection of every Pi-hole with Firebog's index.
