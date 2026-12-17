@@ -1,13 +1,17 @@
 ---
 # Keeps the Pi-hole blocklist SELECTION in step with Firebog's curated index
-# (https://v.firebog.net/hosts/lists.php). The list CONTENT is still refreshed
-# by Pi-hole's own weekly gravity run.
+# (https://v.firebog.net/hosts/lists.php) on BOTH Pi-holes. The list CONTENT is
+# refreshed by gravity: the job runs it on every Pi-hole whose lists changed,
+# and each Pi-hole also runs its own weekly gravity.
 #
 # The desired set of blocklists is Firebog's selection plus the manual lists in
-# manual-lists.txt below. Every other blocklist on the primary Pi-hole is
-# deleted, so a list added only in the web UI disappears on the next run: add
-# permanent extras to manual-lists.txt instead. Allow lists are never touched.
-# nebula-sync copies the result to the secondary Pi-hole (SYNC_GRAVITY_AD_LIST).
+# manual-lists.txt below. Every other blocklist is deleted, so a list added
+# only in the web UI disappears on the next run: add permanent extras to
+# manual-lists.txt instead. Allow lists are never touched.
+#
+# The job writes to both Pi-holes itself rather than relying on nebula-sync,
+# because nebula-sync never runs gravity on the secondary (RUN_GRAVITY false).
+# nebula-sync still copies the lists nightly, which is then a no-op.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -19,11 +23,12 @@ data:
     https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/doh.txt
     https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/SmartTV.txt
   firebog-sync.py: |
-    """Sync the Pi-hole blocklist selection with Firebog's index.
+    """Sync the blocklist selection of every Pi-hole with Firebog's index.
 
     Environment:
-      PIHOLE_URL         base URL of the Pi-hole web server (no trailing /api)
-      PIHOLE_PASSWORD    web/API password
+      PIHOLE_TARGETS     comma-separated target names, e.g. "primary,secondary"
+      <NAME>_URL         base URL of that Pi-hole's web server (no trailing /api)
+      <NAME>_PASSWORD    its web password or app password
       FIREBOG_URL        Firebog index to follow (type=nocross by default)
       MANUAL_LISTS_FILE  file with extra blocklist URLs to keep, one per line
       MIN_FIREBOG_LISTS  refuse to sync if Firebog returns fewer URLs than this
@@ -35,11 +40,8 @@ data:
     import os
     import sys
     import urllib.error
-    import urllib.parse
     import urllib.request
 
-    PIHOLE_URL = os.environ["PIHOLE_URL"].rstrip("/")
-    PIHOLE_PASSWORD = os.environ["PIHOLE_PASSWORD"]
     FIREBOG_URL = os.environ.get(
         "FIREBOG_URL", "https://v.firebog.net/hosts/lists.php?type=nocross"
     )
@@ -49,9 +51,8 @@ data:
     APPRISE_TAG = os.environ.get("APPRISE_TAG", "firebog")
     DRY_RUN = os.environ.get("DRY_RUN", "false").lower() == "true"
 
-    # Gravity downloads and parses every list; give it plenty of time.
+    # Gravity downloads and parses every list; the Pi 1 secondary needs ~8 min.
     GRAVITY_TIMEOUT_SECONDS = 1800
-
 
     def log(message):
         print(message, flush=True)
@@ -104,24 +105,31 @@ data:
 
 
     class PiHole:
-        def __init__(self):
+        def __init__(self, name):
+            prefix = name.upper()
+            self.name = name
+            self.url = os.environ[f"{prefix}_URL"].rstrip("/")
+            self.password = os.environ[f"{prefix}_PASSWORD"]
             self.sid = None
 
         def api(self, method, path, body=None, timeout=60):
             headers = {"X-FTL-SID": self.sid} if self.sid else {}
-            return http(method, f"{PIHOLE_URL}/api{path}", body, headers, timeout)
+            return http(method, f"{self.url}/api{path}", body, headers, timeout)
 
         def login(self):
-            status, text = self.api("POST", "/auth", {"password": PIHOLE_PASSWORD})
+            status, text = self.api("POST", "/auth", {"password": self.password})
             session = json.loads(text).get("session", {}) if status == 200 else {}
             if not session.get("valid"):
-                raise RuntimeError(f"Pi-hole login failed (HTTP {status})")
+                raise RuntimeError(f"login failed (HTTP {status})")
             self.sid = session["sid"]
 
         def logout(self):
             # Free the API session slot; a failure here does not matter.
             if self.sid:
-                self.api("DELETE", "/auth")
+                try:
+                    self.api("DELETE", "/auth")
+                except OSError:
+                    pass
                 self.sid = None
 
         def blocklists(self):
@@ -147,25 +155,10 @@ data:
             status, text = self.api("POST", "/action/gravity", timeout=GRAVITY_TIMEOUT_SECONDS)
             if status != 200:
                 raise RuntimeError(f"gravity failed (HTTP {status}): {text[-300:]}")
-            # The last lines carry the domain count and the final status.
-            return "\n".join(text.strip().splitlines()[-3:])
 
 
-    def notify(kind, title, body):
-        if not APPRISE_URL or DRY_RUN:
-            return
-        message = {"tag": APPRISE_TAG, "type": kind, "title": title, "body": body}
-        status, text = http("POST", APPRISE_URL, message, timeout=30)
-        if status >= 300:
-            log(f"apprise notification failed (HTTP {status}): {text[:200]}")
-
-
-    def main():
-        firebog = fetch_firebog()
-        manual = read_manual_lists()
-        log(f"Firebog: {len(firebog)} lists, manual: {len(manual)} lists")
-
-        pihole = PiHole()
+    def sync_target(pihole, firebog, manual):
+        """Bring one Pi-hole to Firebog plus the manual lists. Returns a report line."""
         pihole.login()
         try:
             current = set(pihole.blocklists())
@@ -175,19 +168,15 @@ data:
             remove = sorted(current - desired)
 
             for address in add_firebog + add_manual:
-                log(f"+ {address}")
+                log(f"[{pihole.name}] + {address}")
             for address in remove:
-                log(f"- {address}")
+                log(f"[{pihole.name}] - {address}")
 
-            if not (add_firebog or add_manual or remove):
-                log("No changes.")
-                summary = f"No changes: {len(current)} blocklists match Firebog plus the manual lists."
-                notify("success", "[pihole] Firebog sync: no changes", summary)
-                return 0
-
+            added = len(add_firebog) + len(add_manual)
+            if not (added or remove):
+                return f"{pihole.name}: no changes ({len(current)} blocklists)", []
             if DRY_RUN:
-                log(f"DRY RUN: would add {len(add_firebog) + len(add_manual)} and delete {len(remove)} lists.")
-                return 0
+                return f"{pihole.name}: DRY RUN, would add {added} and delete {len(remove)}", []
 
             if add_firebog:
                 pihole.add(add_firebog, "firebog")
@@ -196,27 +185,64 @@ data:
             if remove:
                 pihole.delete(remove)
 
-            log("Lists changed, running gravity on the primary Pi-hole...")
-            gravity_tail = pihole.gravity()
-            log(gravity_tail)
+            log(f"[{pihole.name}] lists changed, running gravity...")
+            pihole.gravity()
+            details = [f"+ {address}" for address in add_firebog + add_manual]
+            details += [f"- {address}" for address in remove]
+            return f"{pihole.name}: added {added}, deleted {len(remove)}, gravity done", details
         finally:
             pihole.logout()
 
-        lines = [f"Added {len(add_firebog) + len(add_manual)}, deleted {len(remove)} blocklists."]
-        lines += [f"+ {address}" for address in add_firebog + add_manual]
-        lines += [f"- {address}" for address in remove]
-        lines.append(gravity_tail)
-        notify("success", "[pihole] Firebog sync: lists changed", "\n".join(lines))
-        return 0
+
+    def notify(kind, title, body):
+        if not APPRISE_URL or DRY_RUN:
+            return
+        message = {"tag": APPRISE_TAG, "type": kind, "title": title, "body": body}
+        try:
+            status, text = http("POST", APPRISE_URL, message, timeout=30)
+        except OSError as error:
+            log(f"apprise notification failed: {error}")
+            return
+        if status >= 300:
+            log(f"apprise notification failed (HTTP {status}): {text[:200]}")
+
+
+    def main():
+        try:
+            firebog = fetch_firebog()
+            manual = read_manual_lists()
+        except Exception as error:
+            log(f"ERROR: {error}")
+            notify("failure", "[pihole] Firebog sync failed", str(error))
+            return 1
+        log(f"Firebog: {len(firebog)} lists, manual: {len(manual)} lists")
+
+        names = [name.strip() for name in os.environ["PIHOLE_TARGETS"].split(",") if name.strip()]
+        reports, details, failed = [], [], False
+        # Each Pi-hole is synced on its own: a failure on one does not stop the other.
+        for name in names:
+            try:
+                report, changes = sync_target(PiHole(name), firebog, manual)
+                if changes and not details:
+                    details = changes
+            except Exception as error:
+                failed = True
+                report = f"{name}: FAILED: {error}"
+            log(report)
+            reports.append(report)
+
+        changed = bool(details)
+        if failed:
+            notify("failure", "[pihole] Firebog sync failed", "\n".join(reports + details))
+        elif changed:
+            notify("success", "[pihole] Firebog sync: lists changed", "\n".join(reports + details))
+        else:
+            notify("success", "[pihole] Firebog sync: no changes", "\n".join(reports))
+        return 1 if failed else 0
 
 
     if __name__ == "__main__":
-        try:
-            sys.exit(main())
-        except Exception as error:  # report any failure, then fail the Job
-            log(f"ERROR: {error}")
-            notify("failure", "[pihole] Firebog sync failed", str(error))
-            sys.exit(1)
+        sys.exit(main())
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -224,7 +250,7 @@ metadata:
   name: firebog-sync
   namespace: pihole
 spec:
-  # Saturdays 03:30, a day before Pi-hole's own weekly gravity run.
+  # Saturdays 03:30, a day before the Pi-holes' own weekly gravity runs.
   schedule: "30 3 * * 6"
   timeZone: Europe/Budapest
   concurrencyPolicy: Forbid
@@ -250,13 +276,22 @@ spec:
               imagePullPolicy: IfNotPresent
               command: ["python3", "/scripts/firebog-sync.py"]
               env:
-                - name: PIHOLE_URL
+                - name: PIHOLE_TARGETS
+                  value: primary,secondary
+                - name: PRIMARY_URL
                   value: http://pihole-web.pihole.svc.cluster.local
-                - name: PIHOLE_PASSWORD
+                - name: PRIMARY_PASSWORD
                   valueFrom:
                     secretKeyRef:
                       name: pihole-secret
                       key: webpassword
+                - name: SECONDARY_URL
+                  value: https://raspberrypi.local.asztalos.net
+                - name: SECONDARY_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: firebog-sync-secret
+                      key: secondary_token
                 - name: FIREBOG_URL
                   value: https://v.firebog.net/hosts/lists.php?type=nocross
                 - name: MANUAL_LISTS_FILE
