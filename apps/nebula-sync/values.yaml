@@ -98,7 +98,7 @@ configMaps:
       FULL_SYNC: "false"
       RUN_GRAVITY: "false"
       CRON: "55 2 * * *"
-      CLIENT_SKIP_TLS_VERIFICATION: "true"
+      CLIENT_SKIP_TLS_VERIFICATION: "false"
       TZ: "Europe/Budapest"
       SYNC_CONFIG_DNS: "true"
       SYNC_CONFIG_DNS_EXCLUDE: "interface,upstreams"
@@ -142,7 +142,7 @@ externalSecrets:
         type: Opaque
         data:
           PRIMARY: http://pihole-web.pihole.svc.cluster.local|{{ .primary_token }}
-          REPLICAS: https://10.10.50.5|{{ .replica1_token }}
+          REPLICAS: https://raspberrypi.local.asztalos.net|{{ .replica1_token }}
     data:
       - secretKey: primary_token            # key in the Kubernetes Secret
         remoteRef:
