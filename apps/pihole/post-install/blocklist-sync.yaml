@@ -1,13 +1,13 @@
 ---
-# Keeps the Pi-hole blocklist SELECTION in step with Firebog's curated index
-# (https://v.firebog.net/hosts/lists.php) on BOTH Pi-holes. The list CONTENT is
-# refreshed by gravity: the job runs it on every Pi-hole whose lists changed,
-# and each Pi-hole also runs its own weekly gravity.
+# Keeps the blocklist SELECTION of BOTH Pi-holes in step with Git: the lists in
+# manual-lists.txt below, plus Firebog's curated index
+# (https://v.firebog.net/hosts/lists.php) while FIREBOG_URL is set. The list
+# CONTENT is refreshed by gravity: the job runs it on every Pi-hole whose lists
+# changed, and each Pi-hole also runs its own weekly gravity.
 #
-# The desired set of blocklists is Firebog's selection plus the manual lists in
-# manual-lists.txt below. Every other blocklist is deleted, so a list added
-# only in the web UI disappears on the next run: add permanent extras to
-# manual-lists.txt instead. Allow lists are never touched.
+# Every other blocklist is deleted, so a list added only in the web UI
+# disappears on the next run: add permanent extras to manual-lists.txt instead.
+# Allow lists are never touched. Set FIREBOG_URL to "" to drop Firebog.
 #
 # The job writes to both Pi-holes itself rather than relying on nebula-sync,
 # because nebula-sync never runs gravity on the secondary (RUN_GRAVITY false).
@@ -15,7 +15,7 @@
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: firebog-sync
+  name: blocklist-sync
   namespace: pihole
 data:
   manual-lists.txt: |
@@ -25,14 +25,14 @@ data:
     https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/tif.txt
     https://raw.githubusercontent.com/hagezi/dns-blocklists/main/adblock/dyndns.txt
     https://raw.githubusercontent.com/Perflyst/PiHoleBlocklist/master/SmartTV.txt
-  firebog-sync.py: |
-    """Sync the blocklist selection of every Pi-hole with Firebog's index.
+  blocklist-sync.py: |
+    """Sync the blocklist selection of every Pi-hole with Git and, optionally, Firebog.
 
     Environment:
       PIHOLE_TARGETS     comma-separated target names, e.g. "primary,secondary"
       <NAME>_URL         base URL of that Pi-hole's web server (no trailing /api)
       <NAME>_PASSWORD    its web password or app password
-      FIREBOG_URL        Firebog index to follow (type=nocross by default)
+      FIREBOG_URL        Firebog index to follow; empty means no Firebog lists
       MANUAL_LISTS_FILE  file with extra blocklist URLs to keep, one per line
       MIN_FIREBOG_LISTS  refuse to sync if Firebog returns fewer URLs than this
       APPRISE_URL        apprise notify endpoint; empty disables notifications
@@ -45,13 +45,11 @@ data:
     import urllib.error
     import urllib.request
 
-    FIREBOG_URL = os.environ.get(
-        "FIREBOG_URL", "https://v.firebog.net/hosts/lists.php?type=nocross"
-    )
+    FIREBOG_URL = os.environ.get("FIREBOG_URL", "")
     MANUAL_LISTS_FILE = os.environ.get("MANUAL_LISTS_FILE", "")
     MIN_FIREBOG_LISTS = int(os.environ.get("MIN_FIREBOG_LISTS", "20"))
     APPRISE_URL = os.environ.get("APPRISE_URL", "")
-    APPRISE_TAG = os.environ.get("APPRISE_TAG", "firebog")
+    APPRISE_TAG = os.environ.get("APPRISE_TAG", "blocklist")
     DRY_RUN = os.environ.get("DRY_RUN", "false").lower() == "true"
 
     # Gravity downloads and parses every list; the Pi 1 secondary needs ~8 min.
@@ -87,6 +85,8 @@ data:
 
 
     def fetch_firebog():
+        if not FIREBOG_URL:
+            return []
         status, text = http("GET", FIREBOG_URL, timeout=30)
         if status != 200:
             raise RuntimeError(f"Firebog index returned HTTP {status}")
@@ -216,9 +216,10 @@ data:
             manual = read_manual_lists()
         except Exception as error:
             log(f"ERROR: {error}")
-            notify("failure", "[pihole] Firebog sync failed", str(error))
+            notify("failure", "[pihole] Blocklist sync failed", str(error))
             return 1
-        log(f"Firebog: {len(firebog)} lists, manual: {len(manual)} lists")
+        source = f"Firebog: {len(firebog)} lists" if FIREBOG_URL else "Firebog: off"
+        log(f"{source}, manual: {len(manual)} lists")
 
         names = [name.strip() for name in os.environ["PIHOLE_TARGETS"].split(",") if name.strip()]
         reports, details, failed = [], [], False
@@ -236,11 +237,11 @@ data:
 
         changed = bool(details)
         if failed:
-            notify("failure", "[pihole] Firebog sync failed", "\n".join(reports + details))
+            notify("failure", "[pihole] Blocklist sync failed", "\n".join(reports + details))
         elif changed:
-            notify("success", "[pihole] Firebog sync: lists changed", "\n".join(reports + details))
+            notify("success", "[pihole] Blocklist sync: lists changed", "\n".join(reports + details))
         else:
-            notify("success", "[pihole] Firebog sync: no changes", "\n".join(reports))
+            notify("success", "[pihole] Blocklist sync: no changes", "\n".join(reports))
         return 1 if failed else 0
 
 
@@ -250,7 +251,7 @@ data:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: firebog-sync
+  name: blocklist-sync
   namespace: pihole
 spec:
   # Saturdays 03:30, a day before the Pi-holes' own weekly gravity runs.
@@ -274,10 +275,10 @@ spec:
             seccompProfile:
               type: RuntimeDefault
           containers:
-            - name: firebog-sync
+            - name: blocklist-sync
               image: python:3.15-alpine
               imagePullPolicy: IfNotPresent
-              command: ["python3", "/scripts/firebog-sync.py"]
+              command: ["python3", "/scripts/blocklist-sync.py"]
               env:
                 - name: PIHOLE_TARGETS
                   value: primary,secondary
@@ -293,7 +294,7 @@ spec:
                 - name: SECONDARY_PASSWORD
                   valueFrom:
                     secretKeyRef:
-                      name: firebog-sync-secret
+                      name: blocklist-sync-secret
                       key: secondary_token
                 - name: FIREBOG_URL
                   value: https://v.firebog.net/hosts/lists.php?type=nocross
@@ -302,7 +303,7 @@ spec:
                 - name: APPRISE_URL
                   value: http://apprise.apprise.svc.cluster.local:8000/notify/apprise
                 - name: APPRISE_TAG
-                  value: firebog
+                  value: blocklist
                 - name: PYTHONDONTWRITEBYTECODE
                   value: "1"
               securityContext:
@@ -324,4 +325,4 @@ spec:
           volumes:
             - name: scripts
               configMap:
-                name: firebog-sync
+                name: blocklist-sync
