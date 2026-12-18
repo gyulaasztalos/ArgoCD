@@ -1380,7 +1380,7 @@
             "uid": "Prometheus"
           },
           "editorMode": "code",
-          "expr": "sort_desc(100 - smartctl_device_attribute{nodename=~\"$node\", device=~\"$disk\", attribute_name=\"Wear_Leveling_Count\",attribute_value_type=\"value\"} * on(nodename, device) group_left(interface,serial_number,model_family,model_name) smartctl_device{interface=~\"sat\",serial_number=~\"$serial_number\",model_name=~\"$device_model\"})",
+          "expr": "sort_desc(max by (nodename, device) (100 - smartctl_device_attribute{nodename=~\"$node\", device=~\"$disk\", attribute_name=\"Wear_Leveling_Count\",attribute_value_type=\"value\"} * on(nodename, device) group_left(interface,serial_number,model_family,model_name) smartctl_device{interface=~\"sat\",serial_number=~\"$serial_number\",model_name=~\"$device_model\"}))",
           "format": "time_series",
           "instant": true,
           "interval": "",
@@ -1457,7 +1457,7 @@
             "uid": "Prometheus"
           },
           "editorMode": "code",
-          "expr": "sort_desc(smartctl_device_percentage_used{nodename=~\"$node\", device=~\"$disk\"} * on(nodename, device) group_left(interface,serial_number,model_family,model_name) smartctl_device{interface=~\"nvme\",serial_number=~\"$serial_number\",model_name=~\"$device_model\"})\n",
+          "expr": "sort_desc(max by (nodename, device) (smartctl_device_percentage_used{nodename=~\"$node\", device=~\"$disk\"} * on(nodename, device) group_left(interface,serial_number,model_family,model_name) smartctl_device{interface=~\"nvme\",serial_number=~\"$serial_number\",model_name=~\"$device_model\"}))\n",
           "format": "time_series",
           "instant": true,
           "interval": "",
