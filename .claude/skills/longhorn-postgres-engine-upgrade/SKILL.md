@@ -42,9 +42,10 @@ These are the reasons behind the procedure. Don't drift back to any of these mis
 - **Stop on the first surprise.** If a script stops, don't improvise a workaround. Report
   what it printed, and say whether reconciliation is still paused. The script says so
   loudly; failover is off until it's resumed.
-- **Never delete old instance managers.** They delete themselves once they hold no engines.
-  Live-upgraded volumes keep their engine process in the old instance manager until they
-  are detached and re-attached.
+- **Leave old instance managers alone unless the owner asks.** They delete themselves once
+  they hold no engines. Live-upgraded volumes keep their engine process in the old instance
+  manager until they are detached and re-attached. Draining them sooner crash-stops volumes;
+  see "Draining old instance managers" below and never do it without a yes.
 - **Don't fix blockers in place.** If a new instance manager can't start (archer ran out of
   CPU requests once and kubelet rejected it `OutOfcpu`), report it with the numbers and
   options. Don't move pods around without a yes.
@@ -145,10 +146,49 @@ Keep it short:
 - per instance: node, engine, ticket, lag
 - which instance is primary now
 - that the old engine image is gone
-- how many engines remain in the old instance managers (they clean themselves up as those
-  volumes detach and re-attach; nothing to do)
+- which volumes still have engines in the old instance managers, per node. They clean
+  themselves up as those volumes detach and re-attach. Mention the drain below as an option,
+  with its cost, but don't run it.
 
 Update the `longhorn-upgrade-cnpg-procedure` memory only if something new was learned.
+
+## Draining old instance managers (only when the owner asks)
+
+Old instance managers left behind by live engine upgrades on other volumes use memory the
+nodes can't spare: 75–180 MiB each on 12-16. They go away by themselves eventually, so
+draining them is optional. Two ways were tested on 2026-12-16, both owner-approved:
+
+**Restart the workload pod.** This moves the engine only if the replacement pod lands on
+**another node**: then the volume really detaches and re-attaches to the new instance
+manager. If the pod comes back on the same node, Kubernetes never detaches the volume and
+the engine restarts in the old instance manager, so nothing is gained. It's the gentler way
+for pods that can move.
+
+**Delete the old instance manager's pod**, per node:
+```bash
+kubectl -n longhorn-system delete pod <old instance-manager-…>
+```
+Check first that it holds **no replicas**, only engines, using the instance-manager table
+from `precheck.sh`. On 12-16:
+- Longhorn did not recreate the old one; its pod and CR were gone within 10 s.
+- The engines restarted in the new instance manager and the volumes were healthy in 12–20 s.
+- It is a **crash-stop for every volume whose engine was in it**:
+  - the kernel shuts the old ext4 devices down (`shut down requested`, journal aborted)
+  - the workload sees `input/output error` until it is replaced
+  - Longhorn deletes the workload pod (auto-delete-pod-when-volume-detached-unexpectedly),
+    but only after that pod's own termination grace period runs out
+- What that cost on 12-16:
+  - loki (30 s grace) hit EIO for about 30 s and the kernel logged "potential data loss"
+    for one inode
+  - Prometheus (600 s grace) lost the WAL samples just before the crash
+  - pihole's DNS on .31 was down about 90 s; the secondary Pi-hole covered it
+
+So before proposing it, list each affected volume with its app and grace period, and say
+which ones would lose data or serve errors. Prefer a pod move for anything that can land on
+another node. Never drain an instance manager that hosts a postgres engine. Move that
+instance with the pause → delete pod → wait for detach → resume steps instead.
+`cycle-instance.sh` exits early when the engine is already on the target, so do those steps
+by hand, with the same checks.
 
 ## If a run stops half-way
 
