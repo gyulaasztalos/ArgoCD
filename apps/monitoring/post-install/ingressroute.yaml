@@ -28,7 +28,9 @@ spec:
         - name: monitoring-kube-prometheus-prometheus
           namespace: monitoring
           port: 9090
-  tls: {}
+  tls:
+    store:
+      name: default
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
@@ -46,7 +48,9 @@ spec:
         - name: monitoring-grafana
           namespace: monitoring
           port: 80
-  tls: {}
+  tls:
+    store:
+      name: default
 ---
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
@@ -69,4 +73,6 @@ spec:
         - name: monitoring-kube-prometheus-alertmanager
           namespace: monitoring
           port: 9093
-  tls: {}
+  tls:
+    store:
+      name: default

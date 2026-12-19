@@ -16,4 +16,6 @@ spec:
         - name: rancher
           namespace: cattle-system
           port: 80
-  tls: {}
+  tls:
+    store:
+      name: default

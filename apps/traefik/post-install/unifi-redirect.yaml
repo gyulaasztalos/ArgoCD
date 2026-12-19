@@ -104,4 +104,6 @@ spec:
       port: 443
       scheme: https
       serversTransport: unifi-servers-transport  # Self-signed handling
-  tls: {}
+  tls:
+    store:
+      name: default

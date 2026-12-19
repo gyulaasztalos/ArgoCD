@@ -28,4 +28,6 @@ spec:
         - name: pihole-web
           namespace: pihole
           port: 80
-  tls: {}
+  tls:
+    store:
+      name: default

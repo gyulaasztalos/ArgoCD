@@ -21,4 +21,6 @@ spec:
         - name: longhorn-frontend
           namespace: longhorn-system
           port: 80
-  tls: {}
+  tls:
+    store:
+      name: default

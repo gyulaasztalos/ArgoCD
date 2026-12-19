@@ -28,4 +28,6 @@ spec:
         - name: loki
           namespace: loki
           port: 3100
-  tls: {}
+  tls:
+    store:
+      name: default

@@ -45,4 +45,6 @@ spec:
         - name: umami
           namespace: umami
           port: 80
-  tls: {}
+  tls:
+    store:
+      name: default

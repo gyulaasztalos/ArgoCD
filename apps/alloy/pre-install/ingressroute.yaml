@@ -21,4 +21,6 @@ spec:
         - name: alloy
           namespace: alloy
           port: 12345
-  tls: {}
+  tls:
+    store:
+      name: default
