@@ -216,6 +216,17 @@ def subchart_values(chart_path):
     return out
 
 
+def parent_flat(chart, version):
+    """Flattened defaults of the chart's own values.yaml, without sub-chart defaults: the
+    file the owner copies. Used for coverage, where sub-chart keys would skew the share."""
+    cache = os.path.join(WORK_ROOT, "charts", chart.name, version, "values.json")
+    if not os.path.exists(cache):
+        values = yaml_to_obj(upstream_values_text(chart, version)) or {}
+        with open(cache, "w") as handle:
+            json.dump(values, handle)
+    return flatten(json.loads(read(cache)))
+
+
 def upstream_flat(chart, version):
     """Flattened upstream defaults of a version, sub-chart defaults merged in under their
     key (as helm does), cached as JSON next to the chart."""
@@ -633,14 +644,16 @@ def analyze_chart(chart, values_text, target_version):
         except RuntimeError as error:
             scores.append((version, None, str(error).splitlines()[-1]))
             continue
-        present = sum(1 for path in upstream if path in mine) / max(len(upstream), 1)
+        own = parent_flat(chart, version)
+        present = sum(1 for path in own if path in mine) / max(len(own), 1)
         scores.append((version, len(customizations(mine, upstream)), present))
     valid = [item for item in scores if item[1] is not None]
     base_version = min(valid, key=lambda item: (item[1], -item[2]))[0]
     base = upstream_flat(chart, base_version)
 
     custom = customizations(mine, base)
-    coverage = sum(1 for path in base if path in mine) / max(len(base), 1)
+    base_own = parent_flat(chart, base_version)
+    coverage = sum(1 for path in base_own if path in mine) / max(len(base_own), 1)
 
     chart_path = chart_dir(chart, target_version)
     rows = {"apply": [], "drop_empty": [], "stale": [], "adopted": [], "conflict": [], "addition": []}
