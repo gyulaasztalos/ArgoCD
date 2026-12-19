@@ -39,7 +39,7 @@ commonLabels: {}
 image:
   registry: docker.io
   repository: bitnami/sealed-secrets-controller
-  # tag: 0.32.2
+  # tag: 0.41.2
   ## Specify a imagePullPolicy
   ## Defaults to 'Always' if image tag is 'latest', else set to 'IfNotPresent'
   ## ref: http://kubernetes.io/docs/user-guide/images/#pre-pulling-images
@@ -65,10 +65,10 @@ secretName: "sealed-secrets-key"
 ## @param updateStatus Specifies whether the Sealed Secrets controller should update the status subresource
 ##
 updateStatus: true
-## @param skipRecreate Specifies whether the Sealed Secrets controller should skip recreating removed secrets
+## @param skipRecreate Specifies whether the Sealed Secrets controller should skip restoring removed or modified secrets
 ## Setting it to true allows to optionally restore backward compatibility in low priviledge
 ## environments when old versions of the controller did not require watch permissions on secrets
-## for secret re-creation.
+## for secret re-creation and healing.
 ##
 skipRecreate: false
 ## @param keyrenewperiod Specifies key renewal period. Default 30 days
@@ -115,6 +115,15 @@ logFormat: ""
 ## @param maxRetries Number of maximum retries
 ##
 maxRetries: ""
+## @param watchForSecrets Specifies whether the Sealed Secrets controller will watch for new secrets
+##
+watchForSecrets: false
+## @param kubeClientQPS Kubeclient QPS (negative value disables ratelimiting)
+##
+kubeClientQPS: ""
+## @param kubeClientBurst Kubeclient Burst
+##
+kubeClientBurst: ""
 ## @param command Override default container command
 ##
 command: []
@@ -186,16 +195,20 @@ resources:
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
 ## @param podSecurityContext.enabled Enabled Sealed Secret pods' Security Context
 ## @param podSecurityContext.fsGroup Set Sealed Secret pod's Security Context fsGroup
+## @param podSecurityContext.seccompProfile.type Set Sealed Secret pod's Security Context seccomp profile type
 ##
 podSecurityContext:
   enabled: true
   fsGroup: 65534
+  seccompProfile:
+    type: RuntimeDefault
 ## Configure Container Security Context
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
 ## @param containerSecurityContext.enabled Enabled Sealed Secret containers' Security Context
 ## @param containerSecurityContext.readOnlyRootFilesystem Whether the Sealed Secret container has a read-only root filesystem
 ## @param containerSecurityContext.runAsNonRoot Indicates that the Sealed Secret container must run as a non-root user
 ## @param containerSecurityContext.runAsUser Set Sealed Secret containers' Security Context runAsUser
+## @param containerSecurityContext.allowPrivilegeEscalation Set Sealed Secret containers' privilege escalation
 ## @extra containerSecurityContext.capabilities Adds and removes POSIX capabilities from running containers (see `values.yaml`)
 ## @skip  containerSecurityContext.capabilities.drop
 ##
@@ -204,9 +217,14 @@ containerSecurityContext:
   readOnlyRootFilesystem: true
   runAsNonRoot: true
   runAsUser: 1001
+  allowPrivilegeEscalation: false
   capabilities:
     drop:
       - ALL
+## @param hostUsers Specifies whether or not host or namespaced users should be used
+## ref: https://kubernetes.io/docs/concepts/workloads/pods/user-namespaces/
+##
+hostUsers: ~
 
 ## @param podLabels [object] Extra labels for Sealed Secret pods
 ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
@@ -429,7 +447,7 @@ rbac:
   ## @param rbac.namespacedRoles Specifies whether the namespaced Roles should be created (in each of the specified additionalNamespaces)
   ##
   namespacedRoles: false
-  ## @param rbac.namespacedRolesName Specifies the name for the namesapced Role resource
+  ## @param rbac.namespacedRolesName Specifies the name for the namespaced Role resource
   ##
   namespacedRolesName: "secrets-unsealer"
   ## @param rbac.labels Extra labels to be added to RBAC resources
@@ -458,6 +476,37 @@ rbac:
 ## @section Metrics parameters
 
 metrics:
+  prometheusRule:
+    ## @param metrics.prometheusRule.enabled Specify if a PrometheusRule will be deployed for Prometheus Operator
+    ##
+    enabled: false
+
+    ## @param metrics.prometheusRule.namespace Namespace where Prometheus Operator is running in
+    ##
+    namespace: ""
+
+    ## @param metrics.prometheusRule.labels Extra labels for the PrometheusRule
+    ##
+    labels: {}
+
+    ## @param metrics.prometheusRule.annotations Extra annotations for the PrometheusRule
+    ##
+    annotations: {}
+
+    ## @param metrics.prometheusRule.groups Prometheus alerting rule groups
+    ##
+    groups:
+      - name: sealed-secrets-controller.rules
+        rules:
+          - alert: SealedSecretsControllerNotReady
+            expr: |
+              sealed_secrets_controller_condition_info != 1
+            for: 10m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Sealed Secrets controller is not Synced"
+              description: "At least one SealedSecret is in a non-synced state (0 or -1). Check controller logs and secret reconciliation status."
   ## Prometheus Operator ServiceMonitor configuration
   ##
   serviceMonitor:
@@ -545,4 +594,3 @@ pdb:
   ## @param pdb.maxUnavailable The maximum number of unavailable pods (non number to omit)
   ##
   maxUnavailable: 1
-
