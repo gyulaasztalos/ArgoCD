@@ -18,7 +18,7 @@ connect:
     # -- The name of the 1Password Connect API container
     name: connect-api
     # -- The 1Password Connect API repository
-    imageRepository: 1password/connect-api
+    imageRepository: docker.io/1password/connect-api
     # -- The resources requests/limits for the 1Password Connect API pod
     resources:
       limits:
@@ -26,6 +26,7 @@ connect:
       requests:
         cpu: 0.2
         memory: 32Mi
+    # -- The port the Connect API is served on when TLS is disabled
     httpPort: 8080
     # -- The port the Connect API is served on when TLS is enabled
     httpsPort: 8443
@@ -33,13 +34,10 @@ connect:
     logLevel: info
     # Prometheus Service Monitor
     # ref: https://github.com/coreos/prometheus-operator
-    #
     serviceMonitor:
       # -- Create ServiceMonitor Resource for scraping metrics using PrometheusOperator
-      #
       enabled: true
       # -- Specify the interval at which metrics should be scraped
-      #
       interval: 30s
       # -- Define the path used by ServiceMonitor to scrape metrics
       path: "/metrics"
@@ -61,9 +59,8 @@ connect:
     # -- The name of the 1Password Connect Sync container
     name: connect-sync
     # -- The 1Password Connect Sync repository
-    imageRepository: 1password/connect-sync
+    imageRepository: docker.io/1password/connect-sync
     # -- The resources requests/limits for the 1Password Connect Sync pod
-    #
     # Was `{}`, which made this one of only TWO containers in the whole cluster
     # with no memory request at all -- the `onepassword` namespace has no
     # LimitRange to backfill one. That means the scheduler could not see it, and
@@ -122,17 +119,14 @@ connect:
 
   # -- The name of Kubernetes Secret containing the 1Password Connect credentials
   credentialsName: onepassword-connect-credentials
+
   # -- The key for the 1Password Connect Credentials stored in the credentials secret
   credentialsKey: 1password-credentials.json
 
-  # Contents of the 1password-credentials.json file for Connect.
-  # Can be set be adding --set-file connect.credentials=<path/to/1password-credentials.json>
-  # to your helm install command
+  # -- Contents of the 1password-credentials.json file for Connect. Can be set be adding `--set-file connect.credentials=<path/to/1password-credentials.json>` to your helm install command
   credentials: ""
 
-  # Base64-encoded contents of the 1password-credentials.json file for Connect.
-  # This can be used instead of connect.credentials in case supplying raw JSON
-  # to connect.credentials leads to issues.
+  # -- Base64-encoded contents of the 1password-credentials.json file for Connect. This can be used instead of `connect.credentials` in case supplying raw JSON to `connect.credentials` leads to issues.
   credentials_base64: ""
 
   # -- The 1Password Connect API image pull policy
@@ -252,6 +246,7 @@ connect:
 
     # -- Ingress PathType see [docs](https://kubernetes.io/docs/concepts/services-networking/ingress/#path-types)
     pathType: Prefix
+    # @ignored
     hosts:
       - host: chart-example.local
         paths: []
@@ -305,13 +300,13 @@ operator:
   imagePullSecrets: []
 
   # -- The 1Password Operator repository
-  imageRepository: 1password/onepassword-operator
+  imageRepository: docker.io/1password/onepassword-operator
 
   # -- How often the 1Password Operator will poll for secrets updates.
   pollingInterval: 600
 
   # -- The 1Password Operator version to pull
-  version: "1.11.0"
+  version: "1.12.1"
 
   # -- Pod securityContext to be added to the Operator pods.
   podSecurityContext:
@@ -387,6 +382,27 @@ operator:
 
   # -- The resources requests/limits for the 1Password Operator pod
   resources: {}
+
+  # 1Password Operator Health Probes
+  probes:
+    # -- The port the health probe endpoints are served on for the Operator pod
+    port: 8081
+    liveness:
+      # -- Denotes whether the 1Password Operator will be continually checked by Kubernetes for liveness and restarted if the pod becomes unresponsive
+      create: true
+      # -- Number of consecutive failures before Kubernetes restarts the container
+      failureThreshold: 3
+      # -- Number of seconds between liveness probe checks
+      periodSeconds: 20
+      # -- Number of seconds to wait before starting liveness probes
+      initialDelaySeconds: 15
+    readiness:
+      # -- Denotes whether the 1Password Operator readiness probe will operate and ensure the pod is ready before serving traffic
+      create: true
+      # -- Number of seconds to wait before starting readiness probes
+      initialDelaySeconds: 5
+      # -- Number of seconds between readiness probe checks
+      periodSeconds: 10
 
   # 1Password Operator Connect Token Configuration
   token:
@@ -474,7 +490,7 @@ acceptanceTests:
     enabled: true
     image:
       # -- The image repository for the health check test container
-      repository: curlimages/curl
+      repository: docker.io/curlimages/curl
       # -- The image tag for the health check test container
       tag: "latest"
 
