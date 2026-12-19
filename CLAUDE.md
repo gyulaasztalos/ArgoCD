@@ -7,7 +7,7 @@ k3s HA cluster on 4× Raspberry Pi 5, managed entirely via GitOps. Entry point: 
 - **Nodes:** 1 worker Archer `10.10.50.21`, 3 control-plane Lana/Pam/Cheryl `10.10.50.22-24`, KubeVIP API `10.10.50.20`; IPv6 `fdbf:c39a:a943:50::21-24` (static, homelab-ansible `general_ipv6_token`; the GUA stays SLAAC), KubeVIP API IPv6-only `fdbf:c39a:a943:50::20`
 - **Networking:** MetalLB BGP `10.10.50.30-39` + `fdbf:c39a:a943:50::30-39`, Traefik `.30`, Pi-Hole `.31`, Flannel (Multus decommissioned — `resources/unused/multus/`)
 - **Storage:** Longhorn (HA), CloudNativePG (PostgreSQL HA), Redis HA
-- **Secrets:** Sealed Secrets + 1Password-Connect + External Secrets Operator + Reflector
+- **Secrets:** Sealed Secrets + 1Password-Connect + External Secrets Operator (Reflector retired: `resources/unused/reflector/`)
 - **Auth:** Authentik (OIDC/forward auth for Traefik)
 - **Monitoring:** kube-prometheus-stack, Loki, Alloy
 
@@ -89,6 +89,9 @@ kubectl get events -n <ns> --field-selector involvedObject.name=<externalsecret-
 
 ### Prometheus auto-discovery
 `serviceMonitorSelectorNilUsesHelmValues: false` (+ empty selectors) means **all** `ServiceMonitor` and `PrometheusRule` objects are auto-discovered regardless of labels/namespace — no `release:` label needed. Control metric cardinality with ServiceMonitor `metricRelabelings` (drop noisy high-cardinality label values at scrape time) — rPi is memory-constrained.
+
+### TLS: one wildcard certificate, served from Traefik's default store
+cert-manager issues `*.local.asztalos.net` into `cert-manager/local-asztalos-net-tls` (Certificate in `apps/cert-manager/post-install/`), and a `TLSStore` named `default` in the same namespace makes it Traefik's default certificate. Routes don't name a Secret: every IngressRoute/IngressRouteTCP has `tls: {store: {name: default}}` (homelab-charts: `ingressRoute.tlsSecretName: ""`). Not `tls: {}`: ArgoCD's server-side apply turns the empty map into `null`, which the CRD rejects, and the app stays `Unknown`. Traefik ignores `store` on a route, so it only marks the intent. No per-namespace Secret copies. The bare-metal Pi-hole reads the same Secret through `pihole-cert-reader`.
 
 ### Authentik: SSO for humans, tokens for machines
 Guard the **browser** path by attaching the `traefik/authentik` forward-auth + `traefik/default-headers` middlewares to the IngressRoute. An app that sends its **own CSP** gets a per-app copy of `default-headers` without it instead (`actual-budget-headers`, `cake-order-headers`): a Traefik headers middleware overwrites the app's header. **API** clients (HA, Grafana, exporters) should hit the in-cluster `Service` directly — that bypasses Traefik/Authentik entirely, so authenticate them with API tokens. Apps whose own login can't delegate to OIDC still work: Authentik just gates who reaches the UI.
