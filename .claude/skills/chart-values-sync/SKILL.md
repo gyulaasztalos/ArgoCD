@@ -111,8 +111,9 @@ plus what you checked and would leave as is. Ask which to fix. Edit only those, 
 
 ### 3. Track progress
 
-Multi-app runs keep a checklist in `.claude/values-review-todo.md` (one line per app:
-chart, base → target, sync/review status). Update it as each step lands.
+Multi-app runs keep a checklist (one line per app: chart, base → target, sync/review status)
+outside the repo, in auto-memory (`values-review-todo`); the owner doesn't want it committed.
+Update it as each step lands.
 
 ## Rendering notes
 
