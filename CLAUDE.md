@@ -30,6 +30,15 @@ Plain hand-written manifests (`path: apps/<name>/install`) are retired for apps 
 
 A homelab-charts app spans **two repos**: add `charts/<name>/` there (generic `values.yaml` on `example.com`) and the Application + tailored `values.yaml` here. Push homelab-charts **first** — the Application tracks `charts/<name>` on `main` and errors until the path exists. An app with in-app OIDC also needs a provider + application in the Authentik blueprints (`apps/authentik/pre-install/`) and its client-secret field added to the 1Password item `authentik-blueprint-secrets` **before** pushing — a missing property fails that whole ExternalSecret, freezing every provider.
 
+## Retiring an App
+
+Applications deliberately carry **no** `resources-finalizer.argocd.argoproj.io`: app-of-apps prunes, so a slip in `apps/kustomization.yaml`, a moved app dir or a bad merge would cascade-delete what the app deployed — CRDs (and with them every custom resource of that kind, cluster-wide: Longhorn volumes, ExternalSecrets, IngressRoutes), manifest PVCs, the CNPG `Cluster`. Without the finalizer a removed Application only orphans its resources. So retirement is two pushes:
+
+1. Add `finalizers: [resources-finalizer.argocd.argoproj.io]` to `apps/<name>/application.yaml`, push, and wait until ArgoCD has synced it — the finalizer must be on the live Application.
+2. Move `apps/<name>` to `resources/unused/<name>` and drop it from `apps/kustomization.yaml`, push. ArgoCD deletes the Application and everything it deployed.
+
+Left behind and deleted by hand if wanted: the namespace (`CreateNamespace=true` is not tracked), PVCs from `volumeClaimTemplates`, and objects the app created at runtime (reflected/generated Secrets, CRs it wrote). Before step 1, make sure nothing still depends on the app.
+
 ## Bootstrap (Fresh Cluster)
 
 ```bash
