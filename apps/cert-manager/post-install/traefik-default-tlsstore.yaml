@@ -1,0 +1,13 @@
+---
+# Traefik's default TLS store, next to the wildcard certificate it serves: an
+# IngressRoute with `tls: {}` gets this certificate without a copy of the Secret
+# in its own namespace. A TLSStore named `default` may live in any namespace
+# (traefik providers.kubernetesCRD.defaultTLSResourcesNamespace can pin it).
+apiVersion: traefik.io/v1alpha1
+kind: TLSStore
+metadata:
+  name: default
+  namespace: cert-manager
+spec:
+  defaultCertificate:
+    secretName: local-asztalos-net-tls
