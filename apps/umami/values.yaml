@@ -3,6 +3,11 @@
 # Umami Helm Chart - Default Values
 # =============================================================================
 # Focus: privacy-first web analytics with PostgreSQL backend
+
+# -- Global values shared with subcharts
+global: {}
+
+# -- Override the chart name used in resource names
 #
 # Full upstream values.yaml of helmforge/umami (chart 2.2.2, Umami 3.2.0) kept
 # as a complete reference. Deviations from upstream defaults for this cluster:
@@ -27,10 +32,15 @@
 #                              CNPG cluster is already backed up by Barman to
 #                              Backblaze B2, so it would be redundant.
 #   networkPolicy.enabled=false -> not used for this app today.
-
 nameOverride: ""
+# -- Override the full release name used in resource names
 fullnameOverride: "umami"
+# -- Labels added to every resource created by this chart
 commonLabels: {}
+# -- Annotations applied to every chart-owned Kubernetes resource
+commonAnnotations: {}
+# -- Inject Kubernetes Service environment variables into chart-owned pods for legacy consumers.
+enableServiceLinks: false
 
 # -- Number of Umami application replicas. Use external PostgreSQL before scaling above one.
 replicaCount: 1
@@ -110,6 +120,10 @@ database:
     existingSecret: ""
     # -- Key in the existing secret containing the password
     existingSecretPasswordKey: password
+    # -- Key in existingSecret containing a complete DATABASE_URL. Leave empty to build the URL from the fields above.
+    existingSecretUrlKey: ""
+    # -- Optional query string appended to the generated DATABASE_URL, without the leading '?'.
+    parameters: ""
     init:
       # -- Prepare an external PostgreSQL database before Umami starts. Useful when the app user cannot create extensions.
       # Not needed: the CNPG Database CRD in pre-install/ creates the database,
@@ -284,6 +298,7 @@ probes:
 # Resources and Security
 # =============================================================================
 
+# -- Resources for the Umami container and its init containers
 resources:
   requests:
     cpu: 50m
@@ -294,6 +309,7 @@ resources:
   limits:
     memory: 512Mi
 
+# -- Pod security context (the image runs as nextjs, uid 1001)
 podSecurityContext:
   runAsNonRoot: true
   runAsUser: 1000
@@ -302,16 +318,21 @@ podSecurityContext:
   seccompProfile:
     type: RuntimeDefault
 
+# -- Container security context for Umami and its init containers. The root
+# filesystem stays writable because the upstream startup scripts write inside the image tree.
 securityContext:
   allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
   privileged: false
-  # Note: readOnlyRootFilesystem is NOT set — Next.js writes a cache under
-  # /app/.next at runtime.
 
 # =============================================================================
 # NetworkPolicy
 # =============================================================================
 
+  # Note: readOnlyRootFilesystem is NOT set — Next.js writes a cache under
+  # /app/.next at runtime.
 networkPolicy:
   # -- Enable NetworkPolicy resources
   enabled: false
@@ -335,6 +356,8 @@ networkPolicy:
     allowHTTP: false
     # -- Additional NetworkPolicy egress peers
     extraTo: []
+    # -- Additional raw NetworkPolicy egress rules (HelmForge standard)
+    extraEgress: []
 
 # =============================================================================
 # Disruption Budget
@@ -350,10 +373,10 @@ pdb:
 # =============================================================================
 # S3 Backup
 # =============================================================================
+
 # This is a pg_dump of the Umami DATABASE uploaded to S3 (it works against the
 # external CNPG database too, not just the bundled subchart). Disabled here
 # because the CNPG cluster is already backed up by Barman to Backblaze B2.
-
 backup:
   # -- Enable scheduled PostgreSQL backups to S3-compatible storage
   enabled: false
@@ -388,6 +411,24 @@ backup:
   # -- Resources for backup containers
   resources: {}
 
+  # -- Security context for the PostgreSQL and S3 uploader backup containers.
+  # Set image-compatible runAsUser/runAsGroup values here when required.
+  securityContext:
+    allowPrivilegeEscalation: false
+    capabilities:
+      drop:
+        - ALL
+
+  serviceAccount:
+    # -- Create a dedicated ServiceAccount for workload identity backups
+    create: true
+    # -- Existing dedicated ServiceAccount name when create is false
+    name: ""
+    # -- Annotations for IRSA or another workload identity integration
+    annotations: {}
+    # -- Mount the Kubernetes API token into backup pods
+    automountServiceAccountToken: false
+
   s3:
     # -- S3-compatible endpoint URL
     endpoint: ""
@@ -399,7 +440,7 @@ backup:
     prefix: umami
 
     # -- Auto-create the bucket if it does not exist
-    createBucketIfNotExists: true
+    createBucketIfNotExists: false
 
     # -- Use an existing secret for S3 credentials
     existingSecret: ""
@@ -415,6 +456,12 @@ backup:
 
     # -- Inline S3 secret key (ignored when existingSecret is set)
     secretKey: ""
+
+    # -- AWS region used by workload identity
+    region: ""
+
+    # -- Use EKS Pod Identity or IRSA instead of static S3 credentials
+    credentialsFromPodIdentity: false
 
   # -- Override database credentials for backup (uses app credentials if empty)
   database:
@@ -445,6 +492,16 @@ podAnnotations: {}
 # Extra
 # =============================================================================
 
+# -- Internal init containers
+initContainers:
+  waitForDatabase:
+    # -- Wait for the database socket before starting Umami
+    enabled: true
+    # -- Container image used to check database connectivity
+    image: docker.io/library/busybox:1.37
+    # -- Image pull policy for the database wait container
+    pullPolicy: IfNotPresent
+
 extraVolumes: []
 extraVolumeMounts: []
 extraInitContainers: []
@@ -457,6 +514,9 @@ extraManifests: []
 # =============================================================================
 
 postgresql:
+  image:
+    # -- PostgreSQL image tag pinned to preserve the existing major during subchart upgrades.
+    tag: "18.6-trixie"
   # -- Deploy PostgreSQL as a subchart
   # Disabled: we use the shared CloudNativePG cluster (postgres-rw in the
   # databases namespace). The umami database itself is created by the CNPG
