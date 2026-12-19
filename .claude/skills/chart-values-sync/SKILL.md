@@ -61,6 +61,10 @@ How it works, so its output can be trusted and its gaps known:
   comments travel with it. `yq` is not used for writing because it reflows the whole file.
   The merge checks itself: the merged file's customizations against the target must equal
   the planned set exactly, or it prints `CHECK` lines.
+- **The owner's own comments are kept.** Comment lines no scanned upstream version has
+  are the owner's. A block of them directly above a key goes back above that key, whether
+  the key is customized or not (such comments often explain why a default is kept). Blocks
+  with no key below them are reported as `own comment not re-placed`: place those by hand.
 - **Keys the owner commented out stay commented out.** The owner comments out `image.tag`
   so the image follows the chart's appVersion (and Renovate only bumps the chart). When
   upstream sets a key the owner's file lacks, and the owner's file has its own `# <key>:`
