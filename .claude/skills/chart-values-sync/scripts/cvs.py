@@ -1,0 +1,857 @@
+#!/usr/bin/env python3
+"""chart-values-sync: keep an app's values.yaml a copy of the upstream chart's
+values.yaml with the owner's customizations applied on top.
+
+Subcommands (run with `python3 -I cvs.py <cmd> --help`):
+
+  charts  APP                 list the upstream charts of an app and their values files
+  analyze APP [--chart C]     find the chart version the file was last synced to (the
+                              "base"), list the customizations against it, and what
+                              changed upstream between the base and the target version
+  merge   APP [--chart C]     write <work>/merged.yaml: the target version's upstream
+                              values.yaml with every customization copied in, text and
+                              comments of the owner's file preserved (--write puts it
+                              in the repo instead)
+  verify  APP [--chart C]     compare the old file (git HEAD) and the new one (working
+                              tree): customizations kept, render on the target chart
+                              unchanged
+  render-diff APP --from V1 --to V2 [--from-values REF]
+                              rendered diff of an upgrade (old chart + old values vs new
+                              chart + new values), e.g. before merging a major bump
+
+Only the Python standard library is used; YAML is read through `yq -o=json`.
+Charts come from `helm pull` (classic repos and OCI) and are cached in the work dir.
+"""
+
+import argparse
+import difflib
+import json
+import os
+import re
+import subprocess
+import sys
+import tarfile
+import tempfile
+
+REPO_ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
+                           text=True, check=True).stdout.strip()
+WORK_ROOT = os.environ.get("CVS_WORK") or os.path.join(tempfile.gettempdir(), "chart-values-sync")
+EMPTY_VALUES = ("", None, {}, [])
+
+# Labels/annotations that change with every chart version and only add noise to a diff.
+NOISE_LABELS = ("helm.sh/chart", "app.kubernetes.io/version", "chart", "heritage")
+
+
+# --------------------------------------------------------------------------- helpers
+
+def run(cmd, check=True, input_text=None):
+    """Run a command, return stdout. Raise with stderr on failure."""
+    proc = subprocess.run(cmd, capture_output=True, text=True, input=input_text)
+    if check and proc.returncode != 0:
+        raise RuntimeError(f"{' '.join(cmd)}\n{proc.stderr.strip()}")
+    return proc.stdout
+
+
+def yaml_to_obj(text):
+    """Parse one YAML document with yq (no PyYAML on the owner's Mac)."""
+    out = run(["yq", "-o=json", "."], input_text=text)
+    return json.loads(out) if out.strip() else {}
+
+
+def yaml_docs(text):
+    """Parse a multi-document YAML stream (helm template output) into a list."""
+    out = run(["yq", "-o=json", "-I=0", "."], input_text=text)
+    docs = []
+    for line in out.splitlines():
+        line = line.strip()
+        if line and line != "null":
+            docs.append(json.loads(line))
+    return docs
+
+
+def git_show(ref, path):
+    return run(["git", "-C", REPO_ROOT, "show", f"{ref}:{path}"])
+
+
+def read(path):
+    with open(path) as handle:
+        return handle.read()
+
+
+def fmt_path(path):
+    return ".".join(str(key) for key in path)
+
+
+def short(value, limit=90):
+    text = json.dumps(value, sort_keys=True)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
+
+
+# --------------------------------------------------------------- app → chart sources
+
+class Chart:
+    """One upstream chart of an app, with the values file that customizes it."""
+
+    def __init__(self, app, repo, name, version, values_path, release, namespace,
+                 version_file, version_expr):
+        self.app = app
+        self.repo = repo
+        self.name = name
+        self.version = version
+        self.values_path = values_path          # repo-relative
+        self.release = release
+        self.namespace = namespace
+        # Where the version lives, for git history: [(file, yq expression)]. A kustomize
+        # app also has its versions from before the move in application.yaml.
+        self.version_sources = [(version_file, version_expr)]
+
+    def __repr__(self):
+        return f"{self.name} {self.version} ({self.values_path})"
+
+
+def load_charts(app):
+    """Read apps/<app>/application.yaml (and kustomization.yaml for kustomize apps)."""
+    app_file = f"apps/{app}/application.yaml"
+    spec = yaml_to_obj(read(os.path.join(REPO_ROOT, app_file)))
+    release_default = spec["metadata"]["name"]
+    namespace = spec["spec"]["destination"].get("namespace", "default")
+    sources = spec["spec"].get("sources") or [spec["spec"]["source"]]
+    charts = []
+    for index, source in enumerate(sources):
+        if source.get("chart"):
+            helm = source.get("helm", {})
+            files = [path.replace("$config/", "") for path in helm.get("valueFiles", [])]
+            if not files:
+                continue
+            charts.append(Chart(app, source["repoURL"], source["chart"],
+                                str(source["targetRevision"]), files[0],
+                                helm.get("releaseName", release_default), namespace,
+                                app_file,
+                                f'(.spec.sources // [.spec.source]) | .[] | select(.chart == "{source["chart"]}") | .targetRevision'))
+        elif source.get("path") == f"apps/{app}":
+            kfile = f"apps/{app}/kustomization.yaml"
+            kust = yaml_to_obj(read(os.path.join(REPO_ROOT, kfile)))
+            for entry in kust.get("helmCharts", []):
+                if not entry.get("valuesFile"):
+                    continue
+                chart = Chart(app, entry["repo"], entry["name"], str(entry["version"]),
+                              f"apps/{app}/{entry['valuesFile']}",
+                              entry.get("releaseName", entry["name"]),
+                              entry.get("namespace", namespace), kfile,
+                              f'.helmCharts[] | select(.name == "{entry["name"]}") | .version')
+                chart.version_sources.append(
+                    (app_file, f'(.spec.sources // [.spec.source]) | .[] | select(.chart == "{entry["name"]}") | .targetRevision'))
+                charts.append(chart)
+    return charts
+
+
+def pick_chart(app, wanted):
+    charts = load_charts(app)
+    if not charts:
+        sys.exit(f"{app}: no upstream chart with a values file (homelab-charts app?)")
+    if wanted:
+        charts = [chart for chart in charts if chart.name == wanted]
+        if not charts:
+            sys.exit(f"{app}: no chart named {wanted}")
+    return charts
+
+
+# ------------------------------------------------------------------- chart download
+
+def chart_dir(chart, version):
+    """helm pull the chart version once into the cache; return the unpacked dir."""
+    target = os.path.join(WORK_ROOT, "charts", chart.name, version)
+    unpacked = os.path.join(target, chart.name)
+    if os.path.isdir(unpacked):
+        return unpacked
+    os.makedirs(target, exist_ok=True)
+    if "://" in chart.repo and not chart.repo.startswith("oci://"):
+        cmd = ["helm", "pull", chart.name, "--repo", chart.repo, "--version", version]
+    else:
+        # ArgoCD writes OCI repos without the scheme (registry-1.docker.io/bitnamicharts).
+        repo = chart.repo if chart.repo.startswith("oci://") else f"oci://{chart.repo}"
+        cmd = ["helm", "pull", f"{repo.rstrip('/')}/{chart.name}", "--version", version]
+    run(cmd + ["--untar", "--untardir", target])
+    return unpacked
+
+
+def upstream_values_text(chart, version):
+    return read(os.path.join(chart_dir(chart, version), "values.yaml"))
+
+
+def deep_merge(base, override):
+    """Helm-style merge: override wins, maps merge recursively."""
+    if not isinstance(base, dict) or not isinstance(override, dict):
+        return override
+    merged = dict(base)
+    for key, value in override.items():
+        merged[key] = deep_merge(base.get(key), value) if key in base else value
+    return merged
+
+
+def subchart_values(chart_path):
+    """{key: default values} of the chart's dependencies (charts/*.tgz or dirs), by alias."""
+    out = {}
+    meta = yaml_to_obj(read(os.path.join(chart_path, "Chart.yaml")))
+    deps = {dep["name"]: dep.get("alias", dep["name"]) for dep in meta.get("dependencies") or []}
+    sub_dir = os.path.join(chart_path, "charts")
+    if not deps or not os.path.isdir(sub_dir):
+        return out
+    for entry in sorted(os.listdir(sub_dir)):
+        path = os.path.join(sub_dir, entry)
+        text = None
+        if entry.endswith(".tgz"):
+            with tarfile.open(path) as archive:
+                for member in archive.getmembers():
+                    parts = member.name.split("/")
+                    if len(parts) == 2 and parts[1] == "values.yaml":
+                        text = archive.extractfile(member).read().decode()
+                        name = parts[0]
+                        break
+        elif os.path.isfile(os.path.join(path, "values.yaml")):
+            text = read(os.path.join(path, "values.yaml"))
+            name = entry
+        if text is not None and name in deps:
+            out[deps[name]] = yaml_to_obj(text) or {}
+    return out
+
+
+def upstream_flat(chart, version):
+    """Flattened upstream defaults of a version, sub-chart defaults merged in under their
+    key (as helm does), cached as JSON next to the chart."""
+    cache = os.path.join(WORK_ROOT, "charts", chart.name, version, "values-merged.json")
+    if not os.path.exists(cache):
+        values = yaml_to_obj(upstream_values_text(chart, version)) or {}   # pulls the chart first
+        for key, defaults in subchart_values(chart_dir(chart, version)).items():
+            values[key] = deep_merge(defaults, values.get(key) or {})
+        with open(cache, "w") as handle:
+            json.dump(values, handle)
+    return flatten(json.loads(read(cache)))
+
+
+def map_paths(flat):
+    """Every path that is a mapping (an ancestor of some leaf) or an empty-map leaf."""
+    paths = set()
+    for path, value in flat.items():
+        for depth in range(1, len(path)):
+            paths.add(path[:depth])
+        if value == {} or value is None:
+            paths.add(path)
+    return paths
+
+
+def history_versions(chart, limit=40):
+    """Chart versions the app pinned in git history, newest first (base candidates)."""
+    versions = []
+    for version_file, version_expr in chart.version_sources:
+        commits = run(["git", "-C", REPO_ROOT, "log", "--format=%H", "-n", "400", "--",
+                       version_file]).split()
+        for commit in commits:
+            if len(versions) >= limit:
+                break
+            try:
+                text = git_show(commit, version_file)
+                version = run(["yq", version_expr], input_text=text).strip()
+            except RuntimeError:
+                continue
+            if version and version != "null" and version not in versions:
+                versions.append(version)
+    if chart.version not in versions:
+        versions.insert(0, chart.version)
+    return versions
+
+
+# ------------------------------------------------------------------- semantic diff
+
+def flatten(obj, prefix=()):
+    """Leaf paths → values. Lists and empty maps are leaves (compared whole)."""
+    out = {}
+    if isinstance(obj, dict) and obj:
+        for key, value in obj.items():
+            out.update(flatten(value, prefix + (key,)))
+    else:
+        out[prefix] = obj
+    return out
+
+
+def has_ancestor_leaf(path, flat):
+    """True when an ancestor of path is a leaf in flat (e.g. upstream `resources: {}`)."""
+    return any(path[:depth] in flat for depth in range(1, len(path)))
+
+
+def customizations(mine_flat, upstream_flat):
+    """Leaves of mine that differ from upstream or do not exist there. An empty map over an
+    upstream map is ignored: helm merges it away (unlike null, which deletes)."""
+    upstream_maps = {path[:depth] for path in upstream_flat for depth in range(1, len(path))}
+    return {path: value for path, value in mine_flat.items()
+            if (path not in upstream_flat or upstream_flat[path] != value)
+            and not (value == {} and path in upstream_maps)}
+
+
+def template_mentions(chart_path, key_path):
+    """Does a template read the key? Matches `.Values.<top key>` (upstream often has a key
+    only as a comment, e.g. `# podDnsConfig:`) or the last two keys of the path."""
+    needles = [f".Values.{key_path[0]}", "." + ".".join(str(key) for key in key_path[-2:])]
+    for root, _dirs, files in os.walk(chart_path):
+        if "templates" not in root:
+            continue
+        for name in files:
+            if name.endswith((".yaml", ".tpl", ".yml", ".txt")):
+                text = read(os.path.join(root, name))
+                if any(needle in text for needle in needles):
+                    return True
+    return False
+
+
+# ---------------------------------------------------- line-based YAML node locator
+
+KEY_RE = re.compile(r"""^(?P<indent>\s*)(?P<key>"[^"]*"|'[^']*'|[^\s#'"\-][^#]*?|-[^\s][^#]*?)\s*:(?:\s+(?P<rest>.*))?$""")
+
+
+def split_comment(rest):
+    """Split an inline value from its trailing comment, respecting quotes."""
+    quote = None
+    for index, char in enumerate(rest):
+        if quote:
+            if char == quote:
+                quote = None
+        elif char in "\"'":
+            quote = char
+        elif char == "#" and (index == 0 or rest[index - 1] in " \t"):
+            return rest[:index].rstrip(), rest[index:]
+    return rest.rstrip(), ""
+
+
+def significant(line):
+    stripped = line.strip()
+    return bool(stripped) and not stripped.startswith("#") and stripped not in ("---", "...")
+
+
+def indent_of(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+class Node:
+    def __init__(self, path, line, indent, value, comment, end, kind):
+        self.path = path          # tuple of keys
+        self.line = line          # index of the key line
+        self.indent = indent
+        self.value = value        # inline value text ('' when the value is a block)
+        self.comment = comment    # trailing comment on the key line
+        self.end = end            # last line index of the node (inclusive)
+        self.kind = kind          # scalar | map | seq | blockscalar | null
+
+
+def index_nodes(lines):
+    """Map path → Node for every block-mapping key outside sequences and block scalars."""
+    nodes = {}
+    stack = []                     # (indent, key)
+    skip_until = -1
+    count = len(lines)
+    for number, line in enumerate(lines):
+        if number <= skip_until or not significant(line):
+            continue
+        match = KEY_RE.match(line)
+        if not match or line.lstrip().startswith("- "):
+            continue
+        indent = len(match.group("indent"))
+        key = match.group("key").strip()
+        if key[:1] in "\"'":
+            key = key[1:-1]
+        value, comment = split_comment(match.group("rest") or "")
+        while stack and stack[-1][0] >= indent:
+            stack.pop()
+        path = tuple(item[1] for item in stack) + (key,)
+
+        # Find the next significant line to learn what kind of value this is.
+        following = number + 1
+        while following < count and not significant(lines[following]):
+            following += 1
+        nxt = lines[following] if following < count else ""
+        nxt_indent = indent_of(nxt) if following < count else -1
+        if value.startswith(("|", ">")):
+            kind = "blockscalar"
+        elif value:
+            kind = "scalar"
+        elif following < count and nxt.lstrip().startswith("- ") and nxt_indent >= indent:
+            kind = "seq"
+        elif following < count and nxt_indent > indent:
+            kind = "map"
+        else:
+            kind = "null"
+
+        # The node spans every following line that belongs to it.
+        end = number
+        scan = number + 1
+        while scan < count:
+            text = lines[scan]
+            if significant(text):
+                text_indent = indent_of(text)
+                inside = text_indent > indent or (
+                    kind == "seq" and text_indent == indent and text.lstrip().startswith("- "))
+                if not inside:
+                    break
+                end = scan
+            elif text.strip().startswith("#") and indent_of(text) > indent and kind in ("map", "seq", "blockscalar"):
+                end = scan
+            scan += 1
+        if kind == "map" and nxt.strip() in ("{}", "[]"):
+            # `resources:` + `{}` on the next line (helm create's layout): an empty value.
+            kind = "flowempty"
+            value = nxt.strip()
+        if kind == "map":
+            stack.append((indent, key))
+        elif kind in ("seq", "blockscalar"):
+            skip_until = end
+        nodes[path] = Node(path, number, indent, value, comment, end, kind)
+    return nodes
+
+
+def node_text(lines, node, new_indent):
+    """The node's lines, re-indented so the key sits at new_indent."""
+    shift = new_indent - node.indent
+    out = []
+    for line in lines[node.line: node.end + 1]:
+        if not line.strip():
+            out.append("")
+        elif shift >= 0:
+            out.append(" " * shift + line)
+        else:
+            out.append(line[min(-shift, indent_of(line)):])
+    while out and not out[-1].strip():
+        out.pop()
+    return out
+
+
+def trailing_example_comments(lines, node):
+    """Commented-out examples right below an empty inline value (`resources: {}` + `# requests:`)."""
+    end = node.end
+    scan = node.line + 1
+    while scan < len(lines) and lines[scan].strip().startswith("#") and indent_of(lines[scan]) > node.indent:
+        end = scan
+        scan += 1
+    return end
+
+
+def apply_customization(target_lines, mine_lines, mine_nodes, path):
+    """Copy mine's node for `path` into target_lines. Returns (lines, note)."""
+    target_nodes = index_nodes(target_lines)
+    if path in target_nodes:
+        anchor = path
+    else:
+        anchor = None
+        for depth in range(len(path) - 1, 0, -1):
+            if path[:depth] in target_nodes:
+                anchor = path[:depth]
+                break
+    if anchor is None:
+        # Brand-new top-level key: append it at the end of the file.
+        source = mine_nodes.get(path[:1])
+        if not source:
+            return target_lines, f"manual: {fmt_path(path)} not found in either file"
+        return target_lines + [""] + node_text(mine_lines, source, 0), "appended at end of file"
+
+    target = target_nodes[anchor]
+    if anchor == path or target.kind in ("scalar", "null", "blockscalar", "seq", "flowempty"):
+        # Replace the whole target node with mine's node of the same path.
+        source = mine_nodes.get(anchor)
+        if not source:
+            return target_lines, f"manual: {fmt_path(anchor)} missing in the owner's file"
+        end = target.end
+        if target.kind in ("scalar", "null") and target.value in ("{}", "[]", "", "null", "~"):
+            end = max(end, trailing_example_comments(target_lines, target))
+        replacement = node_text(mine_lines, source, target.indent)
+        if target.kind == "scalar" and source.kind == "scalar" and not source.comment and target.comment:
+            # Keep upstream's trailing comment (`# @schema ...`) on a changed scalar.
+            replacement[0] = f"{replacement[0]}  {target.comment}"
+        return target_lines[: target.line] + replacement + target_lines[end + 1:], "replaced"
+
+    # Target has a mapping with children: insert mine's child node at the end of it.
+    child = path[: len(anchor) + 1]
+    source = mine_nodes.get(child)
+    if not source:
+        return target_lines, f"manual: {fmt_path(child)} missing in the owner's file"
+    child_indent = None
+    for node in target_nodes.values():
+        if node.path[:-1] == anchor and len(node.path) == len(anchor) + 1:
+            child_indent = node.indent
+            break
+    if child_indent is None:
+        child_indent = target.indent + 2
+    insert_at = target.end + 1
+    return (target_lines[:insert_at] + node_text(mine_lines, source, child_indent)
+            + target_lines[insert_at:]), f"inserted under {fmt_path(anchor)}"
+
+
+# ------------------------------------------------------------------------- render
+
+_CLUSTER = {}
+
+
+def cluster_info():
+    """kube version + API versions of the live cluster, as ArgoCD passes them to helm."""
+    if _CLUSTER:
+        return _CLUSTER
+    cache = os.path.join(WORK_ROOT, "cluster.json")
+    if os.path.exists(cache):
+        _CLUSTER.update(json.loads(read(cache)))
+        return _CLUSTER
+    try:
+        version = json.loads(run(["kubectl", "version", "-o", "json"]))["serverVersion"]["gitVersion"]
+        version = version.split("+")[0].lstrip("v")
+        apis = run(["kubectl", "api-versions"]).split()
+    except (RuntimeError, KeyError, json.JSONDecodeError):
+        version, apis = "", []
+    _CLUSTER.update({"kube_version": version, "api_versions": apis})
+    os.makedirs(WORK_ROOT, exist_ok=True)
+    with open(cache, "w") as handle:
+        json.dump(_CLUSTER, handle)
+    return _CLUSTER
+
+
+def render(chart, version, values_text):
+    """helm template the chart version with the given values; return parsed docs."""
+    info = cluster_info()
+    with tempfile.NamedTemporaryFile("w", suffix=".yaml", delete=False) as handle:
+        handle.write(values_text)
+        values_file = handle.name
+    cmd = ["helm", "template", chart.release, chart_dir(chart, version), "-f", values_file,
+           "--namespace", chart.namespace, "--include-crds"]
+    if info["kube_version"]:
+        cmd += ["--kube-version", info["kube_version"]]
+    for api in info["api_versions"]:
+        cmd += ["--api-versions", api]
+    try:
+        return yaml_docs(run(cmd))
+    finally:
+        os.unlink(values_file)
+
+
+def scrub(doc):
+    """Drop per-version noise labels so a diff shows real changes."""
+    def clean(meta):
+        for field in ("labels", "annotations"):
+            if isinstance(meta.get(field), dict):
+                for key in NOISE_LABELS:
+                    meta[field].pop(key, None)
+    if isinstance(doc.get("metadata"), dict):
+        clean(doc["metadata"])
+    template = doc.get("spec", {}).get("template", {}) if isinstance(doc.get("spec"), dict) else {}
+    if isinstance(template, dict) and isinstance(template.get("metadata"), dict):
+        clean(template["metadata"])
+    return doc
+
+
+def doc_key(doc):
+    meta = doc.get("metadata") or {}
+    return (doc.get("kind", "?"), meta.get("namespace", ""), meta.get("name", "?"))
+
+
+def diff_renders(old_docs, new_docs, max_lines=400):
+    old = {doc_key(doc): scrub(doc) for doc in old_docs}
+    new = {doc_key(doc): scrub(doc) for doc in new_docs}
+    report = []
+    for key in sorted(set(old) - set(new)):
+        report.append(f"REMOVED  {key[0]} {key[1]}/{key[2]}")
+    for key in sorted(set(new) - set(old)):
+        report.append(f"ADDED    {key[0]} {key[1]}/{key[2]}")
+    body = []
+    for key in sorted(set(old) & set(new)):
+        if old[key] == new[key]:
+            continue
+        report.append(f"CHANGED  {key[0]} {key[1]}/{key[2]}")
+        if key[0] == "CustomResourceDefinition":
+            continue
+        body += list(difflib.unified_diff(
+            json.dumps(old[key], indent=1, sort_keys=True).splitlines(),
+            json.dumps(new[key], indent=1, sort_keys=True).splitlines(),
+            f"old {key[0]}/{key[2]}", f"new {key[0]}/{key[2]}", lineterm="", n=2))
+    if len(body) > max_lines:
+        body = body[:max_lines] + [f"... {len(body) - max_lines} more diff lines"]
+    return report, body
+
+
+# ---------------------------------------------------------------------- analysis
+
+def analyze_chart(chart, values_text, target_version):
+    mine = flatten(yaml_to_obj(values_text))
+    target = upstream_flat(chart, target_version)
+
+    # The base is the version whose upstream file explains the owner's file with the
+    # fewest customizations.
+    scores = []
+    for version in history_versions(chart):
+        try:
+            upstream = upstream_flat(chart, version)
+        except RuntimeError as error:
+            scores.append((version, None, str(error).splitlines()[-1]))
+            continue
+        present = sum(1 for path in upstream if path in mine) / max(len(upstream), 1)
+        scores.append((version, len(customizations(mine, upstream)), present))
+    valid = [item for item in scores if item[1] is not None]
+    base_version = min(valid, key=lambda item: (item[1], -item[2]))[0]
+    base = upstream_flat(chart, base_version)
+
+    custom = customizations(mine, base)
+    coverage = sum(1 for path in base if path in mine) / max(len(base), 1)
+
+    chart_path = chart_dir(chart, target_version)
+    rows = {"apply": [], "drop_empty": [], "stale": [], "adopted": [], "conflict": [], "addition": []}
+    target_maps = map_paths(target)
+    for path, value in sorted(custom.items(), key=lambda item: fmt_path(item[0])):
+        in_base = path in base or has_ancestor_leaf(path, base)
+        in_target = path in target or has_ancestor_leaf(path, target)
+        if not in_base and not in_target:
+            if value in EMPTY_VALUES:
+                rows["drop_empty"].append((path, value))
+                continue
+            # A key added under a map upstream has (grafana.ini, env, configs.cm, ports)
+            # is the owner's addition; one whose parent upstream lacks is likely stale.
+            parent_known = any(path[:depth] in target_maps for depth in range(1, len(path)))
+            if parent_known or template_mentions(chart_path, path):
+                rows["addition"].append((path, value))
+                rows["apply"].append((path, value))
+            else:
+                rows["stale"].append((path, value, False))
+            continue
+        if path in target and target[path] == value:
+            rows["adopted"].append((path, value))
+            continue
+        if path in base and path in target and base[path] != target[path]:
+            rows["conflict"].append((path, base[path], target[path], value))
+        elif path in base and not in_target:
+            rows["conflict"].append((path, base[path], "<removed>", value))
+        rows["apply"].append((path, value))
+
+    # Upstream default changes the owner gets for free (not customized).
+    default_changes = []
+    for path in sorted(set(base) | set(target), key=fmt_path):
+        if path in custom:
+            continue
+        if base.get(path, "<absent>") != target.get(path, "<absent>"):
+            default_changes.append((path, base.get(path, "<absent>"), target.get(path, "<absent>")))
+
+    # Comment lines of the owner's file that upstream (base) does not have.
+    base_comments = set()
+    for version, score, _ in valid:
+        text = upstream_values_text(chart, version)
+        base_comments.update(line.strip() for line in text.splitlines() if line.strip().startswith("#"))
+    custom_comments = [(number + 1, line.strip()) for number, line in enumerate(values_text.splitlines())
+                       if line.strip().startswith("#") and line.strip() not in base_comments]
+
+    return {
+        "chart": chart.name, "base": base_version, "target": target_version,
+        "scores": scores, "coverage": coverage, "rows": rows,
+        "default_changes": default_changes, "custom_comments": custom_comments,
+    }
+
+
+def print_analysis(chart, result):
+    print(f"## {chart.app} / {chart.name}: {chart.values_path}")
+    print(f"target {result['target']}, base (best match) {result['base']}, "
+          f"file holds {result['coverage']:.0%} of the base's keys "
+          f"({'full copy' if result['coverage'] > 0.6 else 'overrides only'})")
+    print("base candidates (version: customizations/keys present): " + ", ".join(
+        f"{version}: {score}/{present:.0%}" if score is not None else f"{version}: n/a"
+        for version, score, present in result["scores"]))
+    rows = result["rows"]
+    print(f"\n### Customizations carried over ({len(rows['apply'])})")
+    for path, value in rows["apply"]:
+        print(f"  {fmt_path(path)} = {short(value)}")
+    if rows["conflict"]:
+        print("\n### Customized keys whose upstream default changed or was removed (check these)")
+        for path, old, new, value in rows["conflict"]:
+            print(f"  {fmt_path(path)}: upstream {short(old, 40)} -> {short(new, 40)}, yours {short(value, 40)}")
+    if rows["addition"]:
+        print(f"\n### Of those, your additions under upstream maps or read by templates ({len(rows['addition'])}; check they are still used)")
+        for path, value in rows["addition"]:
+            print(f"  {fmt_path(path)} = {short(value)}")
+    if rows["adopted"]:
+        print("\n### Upstream now defaults to your value (no longer a customization)")
+        for path, value in rows["adopted"]:
+            print(f"  {fmt_path(path)} = {short(value)}")
+    if rows["stale"]:
+        print("\n### Not in upstream values, parent unknown upstream, no template reads it (NOT carried over; confirm)")
+        for path, value, _mentioned in rows["stale"]:
+            print(f"  {fmt_path(path)} = {short(value)}")
+    if rows["drop_empty"]:
+        print("\n### Empty keys upstream does not have (dropped)")
+        for path, value in rows["drop_empty"]:
+            print(f"  {fmt_path(path)} = {short(value)}")
+    changes = result["default_changes"]
+    added = [item for item in changes if item[1] == "<absent>"]
+    removed = [item for item in changes if item[2] == "<absent>"]
+    changed = [item for item in changes if "<absent>" not in (item[1], item[2])]
+    print(f"\n### Upstream changes {result['base']} -> {result['target']} on keys you did not customize")
+    print(f"{len(added)} new keys (upstream defaults, no effect on the render), "
+          f"{len(changed)} changed defaults, {len(removed)} removed keys")
+    for path, old, new in changed:
+        print(f"  changed  {fmt_path(path)}: {short(old, 50)} -> {short(new, 50)}")
+    for path, old, _new in removed:
+        print(f"  removed  {fmt_path(path)} (was {short(old, 50)})")
+    if result["custom_comments"]:
+        print("\n### Your own comment lines (merge copies those inside customized blocks; place the rest by hand)")
+        for number, text in result["custom_comments"]:
+            print(f"  L{number}: {text[:110]}")
+    print()
+
+
+def merged_text(chart, values_text, result):
+    target_text = upstream_values_text(chart, result["target"])
+    lines = target_text.splitlines()
+    if lines and lines[0].strip() == "---" and not values_text.lstrip().startswith("---"):
+        lines = lines[1:]
+    mine_lines = values_text.splitlines()
+    mine_nodes = index_nodes(mine_lines)
+    notes = []
+    for path, _value in result["rows"]["apply"]:
+        lines, note = apply_customization(lines, mine_lines, mine_nodes, path)
+        if note.startswith("manual") or note.startswith("appended"):
+            notes.append(f"{fmt_path(path)}: {note}")
+    return "\n".join(lines) + "\n", notes
+
+
+def check_merge(values_text, merged, result, chart):
+    """Customizations of the merged file vs the target must equal the planned ones."""
+    target = upstream_flat(chart, result["target"])
+    got = customizations(flatten(yaml_to_obj(merged)), target)
+    want = dict(result["rows"]["apply"])
+    mine = flatten(yaml_to_obj(values_text))
+    problems = []
+    for path in sorted(set(got) | set(want), key=fmt_path):
+        if path not in want and mine.get(path, "<absent>") == got[path]:
+            continue        # came along inside a copied block, same as in the owner's file
+        if path not in want:
+            problems.append(f"unexpected: {fmt_path(path)} = {short(got[path])}")
+        elif path not in got:
+            problems.append(f"missing:    {fmt_path(path)} = {short(want[path])}")
+        elif got[path] != want[path]:
+            problems.append(f"different:  {fmt_path(path)} = {short(got[path])}, want {short(want[path])}")
+    return problems
+
+
+# ---------------------------------------------------------------------- commands
+
+def cmd_charts(args):
+    for chart in load_charts(args.app):
+        print(f"{chart.name}\t{chart.version}\t{chart.repo}\t{chart.values_path}\trelease={chart.release}\tns={chart.namespace}")
+
+
+def values_source(chart, ref):
+    if ref:
+        return git_show(ref, chart.values_path)
+    return read(os.path.join(REPO_ROOT, chart.values_path))
+
+
+def cmd_analyze(args):
+    for chart in pick_chart(args.app, args.chart):
+        result = analyze_chart(chart, values_source(chart, args.values_ref), args.target or chart.version)
+        print_analysis(chart, result)
+
+
+def cmd_merge(args):
+    for chart in pick_chart(args.app, args.chart):
+        values_text = values_source(chart, args.values_ref)
+        result = analyze_chart(chart, values_text, args.target or chart.version)
+        merged, notes = merged_text(chart, values_text, result)
+        if args.write:
+            destination = os.path.join(REPO_ROOT, chart.values_path)
+        else:
+            destination = os.path.join(WORK_ROOT, chart.app, f"{chart.name}-merged.yaml")
+            os.makedirs(os.path.dirname(destination), exist_ok=True)
+        with open(destination, "w") as handle:
+            handle.write(merged)
+        try:
+            problems = check_merge(values_text, merged, result, chart)
+        except RuntimeError as error:
+            problems = [f"merged file does not parse: {str(error).splitlines()[-1]}"]
+        print(f"{chart.name}: base {result['base']} -> target {result['target']}, "
+              f"{len(result['rows']['apply'])} customizations, written to {destination}")
+        for note in notes:
+            print(f"  NOTE {note}")
+        for problem in problems:
+            print(f"  CHECK {problem}")
+        if not problems:
+            print("  customizations of the merged file match the plan exactly")
+
+
+def cmd_verify(args):
+    for chart in pick_chart(args.app, args.chart):
+        old_text = git_show(args.old_ref, chart.values_path)
+        new_text = read(os.path.join(REPO_ROOT, chart.values_path))
+        version = args.target or chart.version
+        print(f"## {chart.name} {version}: {args.old_ref} vs working tree")
+        old_render = render(chart, version, old_text)
+        new_render = render(chart, version, new_text)
+        report, body = diff_renders(old_render, new_render)
+        if not report:
+            print("render on the target chart: IDENTICAL")
+        else:
+            print("render on the target chart differs (expected only where upstream defaults changed):")
+            print("\n".join("  " + line for line in report))
+            print("\n".join(body))
+        target = flatten(yaml_to_obj(upstream_values_text(chart, version)))
+        old_custom = customizations(flatten(yaml_to_obj(old_text)), target)
+        new_custom = customizations(flatten(yaml_to_obj(new_text)), target)
+        lost = sorted(set(old_custom) - set(new_custom), key=fmt_path)
+        added = sorted(set(new_custom) - set(old_custom), key=fmt_path)
+        changed = sorted((path for path in set(old_custom) & set(new_custom)
+                          if old_custom[path] != new_custom[path]), key=fmt_path)
+        print(f"\nvs upstream {version}: old file has {len(old_custom)} differing keys, new file {len(new_custom)}")
+        for path in lost:
+            print(f"  no longer differs: {fmt_path(path)} (old {short(old_custom[path], 60)})")
+        for path in added:
+            print(f"  newly differs:     {fmt_path(path)} = {short(new_custom[path], 60)}")
+        for path in changed:
+            print(f"  changed value:     {fmt_path(path)}: {short(old_custom[path], 40)} -> {short(new_custom[path], 40)}")
+        print()
+
+
+def cmd_render_diff(args):
+    for chart in pick_chart(args.app, args.chart):
+        old_text = git_show(args.from_values, chart.values_path) if args.from_values else \
+            read(os.path.join(REPO_ROOT, chart.values_path))
+        new_text = read(os.path.join(REPO_ROOT, chart.values_path))
+        report, body = diff_renders(render(chart, args.from_version, old_text),
+                                    render(chart, args.to_version, new_text))
+        print(f"## {chart.name}: {args.from_version} -> {args.to_version}")
+        print("\n".join(report) if report else "IDENTICAL")
+        print("\n".join(body))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    def common(name, func, helptext):
+        item = sub.add_parser(name, help=helptext)
+        item.add_argument("app")
+        item.add_argument("--chart", help="only this chart of a multi-chart app")
+        item.set_defaults(func=func)
+        return item
+
+    common("charts", cmd_charts, "list charts and values files")
+    for name, func in (("analyze", cmd_analyze), ("merge", cmd_merge)):
+        item = common(name, func, f"{name} the values file")
+        item.add_argument("--target", help="chart version to sync to (default: the pinned one)")
+        item.add_argument("--values-ref", help="read the values file from this git ref instead of the working tree")
+        if name == "merge":
+            item.add_argument("--write", action="store_true", help="overwrite the values file in the repo")
+    item = common("verify", cmd_verify, "check the working-tree file against git")
+    item.add_argument("--old-ref", default="HEAD")
+    item.add_argument("--target")
+    item = common("render-diff", cmd_render_diff, "rendered diff between two chart versions")
+    item.add_argument("--from", dest="from_version", required=True)
+    item.add_argument("--to", dest="to_version", required=True)
+    item.add_argument("--from-values", help="git ref of the old values file (default: working tree)")
+
+    args = parser.parse_args()
+    os.makedirs(WORK_ROOT, exist_ok=True)
+    try:
+        args.func(args)
+    except RuntimeError as error:
+        sys.exit(f"error: {error}")
+
+
+if __name__ == "__main__":
+    main()

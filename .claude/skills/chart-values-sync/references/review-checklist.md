@@ -1,0 +1,108 @@
+# Values review checklist
+
+For every customization (from `cvs.py analyze`), and for what the chart renders with them.
+Back each finding with evidence: the rendered manifest, Prometheus data, cluster state, or
+upstream source/docs. The cluster is 4× Raspberry Pi 5 (archer 8 GB worker; lana, pam,
+cheryl 6 GB control planes) and memory *requests* are the scarce resource: most nodes sit
+above 80 % requested, and a pod that restarts may not fit back (see `homelab-risk-posture-and-hardware-budget`;
+never propose hardware).
+
+Prometheus through the apiserver proxy:
+
+```bash
+PROM=/api/v1/namespaces/monitoring/services/monitoring-kube-prometheus-prometheus:9090/proxy/api/v1
+kubectl get --raw "${PROM}/query?query=<urlencoded PromQL>"
+```
+
+## 1. Resources
+
+- Every container has a memory request and a memory limit; **no CPU limits** (CFS quota
+  throttles bursty work; the cpu request is what allocates CPU). Owner's convention.
+- Memory request sizing rule: `max(p95 × 1.2, peak × 0.8)` of working set over 5 days
+  (Prometheus retention). Check `git log -S` on the value first: it may have been sized on
+  purpose (`memory-request-sizing-rule`).
+  ```promql
+  max by (container) (quantile_over_time(0.95, container_memory_working_set_bytes{namespace="<ns>",container!="",container!="POD"}[5d]))
+  max by (container) (max_over_time(container_memory_working_set_bytes{namespace="<ns>",container!="",container!="POD"}[5d]))
+  ```
+- A pod restarted in the last 5 days has a short history: say so instead of resizing.
+- Limits far above use are fine; limits near the peak risk OOM kills.
+
+## 2. Replicas and HA
+
+- What does a second replica actually buy? Leader-election standbys do nothing until the
+  leader dies; a stateless webhook matters only while a node is down. Weigh it against the
+  memory request it reserves on full nodes.
+- `replicas: 1` with a PDB `minAvailable: 1` blocks every node drain: the PDB must go too.
+- Admission webhooks with `failurePolicy: Fail`: what is rejected while the webhook is down
+  (check the `rules`: `/status` subresources are only covered when listed).
+
+## 3. Placement
+
+- Affinity/anti-affinity label selectors must match the labels the chart *renders* on the
+  pods they are meant to spread (a global affinity often matches one component only).
+- No hostname pinning or one-off placement; fix requests/reservations instead
+  (`no-ad-hoc-pod-placement`).
+
+## 4. Probes
+
+- What does each probe's endpoint check? A `Ping` endpoint makes liveness pointless; under
+  memory pressure a liveness probe can kill a starved but healthy process.
+- Readiness should reflect ability to serve where traffic depends on it.
+
+## 5. Dead and no-op settings
+
+- Settings for components the chart does not render with these values (disabled
+  sub-charts, a cert controller replaced by cert-manager): reset to upstream.
+- Customizations equal to upstream's own default after the sync are no-ops: the analysis
+  lists them under "Upstream now defaults to your value".
+
+## 6. Images
+
+- Don't override `image.tag`: Renovate bumps the chart and the tag follows its appVersion.
+  A pinned tag needs a reason (and a Renovate rule).
+
+## 7. Monitoring
+
+- ServiceMonitor on when the app exposes metrics; all ServiceMonitors/PrometheusRules are
+  auto-discovered (no `release:` label needed).
+- Cardinality: count series per target (`count by (job) ({namespace="<ns>"})`) and use
+  `metricRelabelings` for high-cardinality labels. Prometheus' memory is the constraint.
+- Dashboards via the Grafana sidecar labels (CLAUDE.md, "Grafana provisioning").
+
+## 8. Networking and access
+
+- Dual-stack Services where the IPv6 project needs them (`ipv6-dual-stack-project`).
+- Browser access through a Traefik IngressRoute with the `traefik/authentik` +
+  `traefik/default-headers` middlewares; an app with its own CSP gets a per-app headers
+  copy without CSP. Machine clients use the in-cluster Service with tokens. (CLAUDE.md)
+- No plain `Ingress` where the convention is IngressRoute.
+
+## 9. Secrets
+
+- No secret values inline in values.yaml; use an `existingSecret` fed by an ExternalSecret
+  (1Password) or a SealedSecret. ExternalSecret `secretKey`s use underscores.
+
+## 10. Persistence
+
+- Single-writer state: StatefulSet + Longhorn RWO `volumeClaimTemplate`, `fsGroup` set to
+  the image's uid/gid. Don't put a PVC on a config dir that holds no state.
+- Rewrite-heavy volumes belong in the `longhorn-temp` group (`longhorn-move-volume-to-temp-group`).
+
+## 11. Security context
+
+- Keep the chart's hardened defaults (non-root, seccomp RuntimeDefault, dropped
+  capabilities, read-only root FS). Flag any customization that weakens them and ask why.
+
+## 12. Chart warnings
+
+- `helm template` NOTES or deprecation warnings for keys in use; keys the chart has
+  renamed (the analysis' "removed" list against the target values).
+
+## Report shape
+
+| # | Setting | Finding | Evidence | Recommendation |
+|---|---------|---------|----------|----------------|
+
+Most important first. Then one line each for what was checked and is fine as is. End with
+a question: which findings to fix.
