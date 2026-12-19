@@ -61,6 +61,11 @@ How it works, so its output can be trusted and its gaps known:
   comments travel with it. `yq` is not used for writing because it reflows the whole file.
   The merge checks itself: the merged file's customizations against the target must equal
   the planned set exactly, or it prints `CHECK` lines.
+- **Keys the owner commented out stay commented out.** The owner comments out `image.tag`
+  so the image follows the chart's appVersion (and Renovate only bumps the chart). When
+  upstream sets a key the owner's file lacks, and the owner's file has its own `# <key>:`
+  comment in the same block, the merge comments the upstream line out too (`NOTE ...
+  commented out`). The key was unset before, so the render cannot change.
 - **verify** renders the target chart with the old file and with the new one. Helm merges a
   values file over the chart defaults, so the two renders are identical *except* where a
   full copy had frozen an old default that upstream has since changed. Every difference must

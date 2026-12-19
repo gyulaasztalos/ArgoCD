@@ -727,7 +727,35 @@ def merged_text(chart, values_text, result):
         lines, note = apply_customization(lines, mine_lines, mine_nodes, path)
         if note.startswith("manual") or note.startswith("appended"):
             notes.append(f"{fmt_path(path)}: {note}")
+    lines, commented = comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, result)
+    notes += [f"{fmt_path(path)}: commented out, as in your file ({text})" for path, text in commented]
     return "\n".join(lines) + "\n", notes
+
+
+def comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, result):
+    """A key upstream sets that the owner commented out on purpose (`# tag: 0.32.2`, so the
+    image follows the chart's appVersion) must stay commented out. Detected by: the key is
+    absent from the owner's file, and an own comment `# <key>:` (one no upstream version has)
+    sits inside the same parent block of the owner's file. Single-line scalars only."""
+    mine_flat = flatten(yaml_to_obj(values_text))
+    own_comments = {number - 1 for number, _text in result["custom_comments"]}
+    commented = []
+    for path, node in sorted(index_nodes(lines).items(), key=lambda item: -item[1].line):
+        if node.kind != "scalar" or node.line != node.end or path in mine_flat:
+            continue
+        parent = path[:-1]
+        if parent and parent not in mine_nodes:
+            continue
+        start, end = (mine_nodes[parent].line, mine_nodes[parent].end) if parent else (0, len(mine_lines) - 1)
+        pattern = re.compile(r"^\s*#\s*" + re.escape(str(path[-1])) + r"\s*:")
+        hits = [number for number in range(start, end + 1)
+                if number in own_comments and pattern.match(mine_lines[number])]
+        if not hits:
+            continue
+        indent = " " * node.indent
+        lines[node.line] = indent + "# " + lines[node.line][node.indent:]
+        commented.append((path, mine_lines[hits[0]].strip()))
+    return lines, commented
 
 
 def check_merge(values_text, merged, result, chart):
