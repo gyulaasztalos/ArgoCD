@@ -21,5 +21,4 @@ spec:
         - name: longhorn-frontend
           namespace: longhorn-system
           port: 80
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}

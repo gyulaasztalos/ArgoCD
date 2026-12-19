@@ -351,7 +351,7 @@ ingressRoute:
   enabled: true
   ingressClassName: traefik-external
   entryPoint: websecure
-  tlsSecretName: local-asztalos-net-tls
+  tlsSecretName: ""
   routes:
     - host: paperless.local.asztalos.net
       port: 8000

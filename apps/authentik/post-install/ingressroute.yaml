@@ -19,5 +19,4 @@ spec:
         - name: authentik-server
           namespace: authentik
           port: 80
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}

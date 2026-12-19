@@ -23,5 +23,4 @@ spec:
       services:
         - name: api@internal
           kind: TraefikService
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}

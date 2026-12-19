@@ -16,5 +16,4 @@ spec:
         - name: rancher
           namespace: cattle-system
           port: 80
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}

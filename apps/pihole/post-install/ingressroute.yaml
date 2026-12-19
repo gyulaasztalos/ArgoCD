@@ -28,5 +28,4 @@ spec:
         - name: pihole-web
           namespace: pihole
           port: 80
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}

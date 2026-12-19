@@ -104,5 +104,4 @@ spec:
       port: 443
       scheme: https
       serversTransport: unifi-servers-transport  # Self-signed handling
-  tls:
-    secretName: local-asztalos-net-tls  # Wildcard cert
+  tls: {}

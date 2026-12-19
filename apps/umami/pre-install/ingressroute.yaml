@@ -45,5 +45,4 @@ spec:
         - name: umami
           namespace: umami
           port: 80
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}

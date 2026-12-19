@@ -21,5 +21,4 @@ spec:
         - name: alloy
           namespace: alloy
           port: 12345
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}

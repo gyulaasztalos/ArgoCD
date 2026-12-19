@@ -28,5 +28,4 @@ spec:
         - name: loki
           namespace: loki
           port: 3100
-  tls:
-    secretName: local-asztalos-net-tls
+  tls: {}
