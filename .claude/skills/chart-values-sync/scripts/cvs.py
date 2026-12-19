@@ -478,7 +478,17 @@ def apply_customization(target_lines, mine_lines, mine_nodes, path):
             break
     if child_indent is None:
         child_indent = target.indent + 2
+    # Keep the owner's order: insert before the first later sibling (in the owner's file)
+    # that upstream also has, above that sibling's own comment lines; else at the end.
     insert_at = target.end + 1
+    later = sorted((node for node in mine_nodes.values()
+                    if node.path[:-1] == anchor and node.line > source.line), key=lambda node: node.line)
+    for sibling in later:
+        if sibling.path in target_nodes:
+            insert_at = target_nodes[sibling.path].line
+            while insert_at > target.line + 1 and target_lines[insert_at - 1].strip().startswith("#"):
+                insert_at -= 1
+            break
     return (target_lines[:insert_at] + node_text(mine_lines, source, child_indent)
             + target_lines[insert_at:]), f"inserted under {fmt_path(anchor)}"
 
@@ -704,7 +714,16 @@ def merged_text(chart, values_text, result):
     mine_lines = values_text.splitlines()
     mine_nodes = index_nodes(mine_lines)
     notes = []
-    for path, _value in result["rows"]["apply"]:
+
+    def file_order(item):
+        # Apply in the owner's line order, so keys inserted under a map keep their order.
+        path = item[0]
+        for depth in range(len(path), 0, -1):
+            if path[:depth] in mine_nodes:
+                return mine_nodes[path[:depth]].line
+        return len(mine_lines)
+
+    for path, _value in sorted(result["rows"]["apply"], key=file_order):
         lines, note = apply_customization(lines, mine_lines, mine_nodes, path)
         if note.startswith("manual") or note.startswith("appended"):
             notes.append(f"{fmt_path(path)}: {note}")
