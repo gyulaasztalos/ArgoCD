@@ -2,17 +2,27 @@ global:
   nodeSelector: {}
   tolerations: []
   topologySpreadConstraints: []
-  affinity:
-    podAntiAffinity:
-      preferredDuringSchedulingIgnoredDuringExecution:
-        - weight: 100
-          podAffinityTerm:
-            labelSelector:
-              matchExpressions:
-                - key: app.kubernetes.io/name
-                  operator: In
-                  values: [external-secrets]
-            topologyKey: kubernetes.io/hostname
+  #  - maxSkew: 1
+  #    topologyKey: topology.kubernetes.io/zone
+  #    whenUnsatisfiable: ScheduleAnyway
+  #    matchLabelKeys:
+  #      - pod-template-hash
+  #  - maxSkew: 1
+  #    topologyKey: kubernetes.io/hostname
+  #    whenUnsatisfiable: DoNotSchedule
+  #    matchLabelKeys:
+  #      - pod-template-hash
+  affinity: {}
+  # -- Global hostAliases to be applied to all deployments
+  hostAliases: []
+  # -- Global pod labels to be applied to all deployments
+  podLabels: {}
+  # -- Global pod annotations to be applied to all deployments
+  podAnnotations: {}
+  # -- Global imagePullSecrets to be applied to all deployments
+  imagePullSecrets: []
+  # -- Global image repository to be applied to all deployments
+  repository: ""
   compatibility:
     openshift:
       # -- Manages the securityContext properties to make them compatible with OpenShift.
@@ -22,10 +32,13 @@ global:
       # disabled - No modification applied.
       adaptSecurityContext: auto
 
-replicaCount: 2
+# -- Number of replicas of the external-secrets controller.
+# When deploying multiple replicas, `leaderElect` should be set to `true`.
+replicaCount: 1
 
 bitwarden-sdk-server:
   enabled: false
+  namespaceOverride: ""
 
 # -- Specifies the amount of historic ReplicaSets k8s should keep (see https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#clean-up-policy)
 revisionHistoryLimit: 10
@@ -34,7 +47,7 @@ image:
   repository: ghcr.io/external-secrets/external-secrets
   pullPolicy: IfNotPresent
   # -- The image tag to use. The default is the chart appVersion.
-  # tag: "v0.20.1"
+  tag: ""
   # -- The flavour of tag you want to use
   # There are different image flavours available, like distroless and ubi.
   # Please see GitHub release notes for image tags for these flavors.
@@ -45,16 +58,20 @@ image:
 installCRDs: true
 
 crds:
-  # -- If true, create CRDs for Cluster External Secret.
+  # -- If true, create CRDs for Cluster External Secret. If set to false you must also set processClusterExternalSecret: false.
   createClusterExternalSecret: true
-  # -- If true, create CRDs for Cluster Secret Store.
+  # -- If true, create CRDs for Cluster Secret Store. If set to false you must also set processClusterStore: false.
   createClusterSecretStore: true
-  # -- If true, create CRDs for Cluster Generator.
+  # -- If true, create CRDs for Secret Store. If set to false you must also set processSecretStore: false.
+  createSecretStore: true
+  # -- If true, create CRDs for Cluster Generator. If set to false you must also set processClusterGenerator: false.
   createClusterGenerator: true
-  # -- If true, create CRDs for Cluster Push Secret.
+  # -- If true, create CRDs for Cluster Push Secret. If set to false you must also set processClusterPushSecret: false.
   createClusterPushSecret: true
-  # -- If true, create CRDs for Push Secret.
+  # -- If true, create CRDs for Push Secret. If set to false you must also set processPushSecret: false.
   createPushSecret: true
+  # -- Annotations to add to the CRDs. Set `helm.sh/resource-policy: keep` to preserve the CRDs
+  # (and the custom resources they hold) when the release is uninstalled — see the [Preserving CRDs on Helm Uninstall](https://external-secrets.io/latest/guides/preserve-crds-on-helm-uninstall/) guide.
   annotations: {}
   conversion:
     # -- Conversion is disabled by default as we stopped supporting v1alpha1.
@@ -70,7 +87,32 @@ commonLabels: {}
 
 # -- If true, external-secrets will perform leader election between instances to ensure no more
 # than one instance of external-secrets operates at a time.
+# Should be enabled when replicaCount or certController.replicaCount is greater than 1.
 leaderElect: true
+
+# -- ID of the lease object used for leader election.
+# Leave empty to use the default ('external-secrets-controller').
+# Set to a unique value when running multiple independent ESO deployments in the same namespace.
+# @default -- "external-secrets-controller"
+leaderElectionID: ""
+
+# -- Duration that non-leader candidates will wait to force acquire leadership.
+# Increase this along with renewDeadline to tolerate a busy or briefly unavailable API server
+# (for example during control plane maintenance) without churning leadership.
+# Leave empty to use the controller default ('15s').
+# @default -- "15s"
+leaderElectionLeaseDuration: ""
+
+# -- Duration that the acting leader will retry refreshing leadership before giving up.
+# Must be less than leaderElectionLeaseDuration.
+# Leave empty to use the controller default ('10s').
+# @default -- "10s"
+leaderElectionRenewDeadline: ""
+
+# -- Duration the leader election client waits between tries of actions.
+# Leave empty to use the controller default ('2s').
+# @default -- "2s"
+leaderElectionRetryPeriod: ""
 
 # -- If set external secrets will filter matching
 # Secret Stores with the appropriate controller values.
@@ -84,14 +126,20 @@ extendedMetricLabels: false
 # provided namespace
 scopedNamespace: ""
 
-# -- Must be used with scopedNamespace. If true, create scoped RBAC roles under the scoped namespace
-# and implicitly disable cluster stores and cluster external secrets
+# -- If true, create scoped RBAC roles and implicitly disable cluster-scoped
+# controllers. Scoped to scopedNamespace if set, otherwise to .Release.Namespace.
 scopedRBAC: false
 
 # -- If true the OpenShift finalizer permissions will be added to RBAC
 openshiftFinalizers: true
 
+# -- If true the system:auth-delegator ClusterRole will be added to RBAC
+systemAuthDelegator: false
+
 # -- if true, the operator will process cluster external secret. Else, it will ignore them.
+# Until 4.0, it then also removes the finalizers that releases before 3.0 set on namespaces and on
+# ClusterExternalSecrets, and gets the patch permission on namespaces to do so (not when scopedRBAC is true).
+# See https://external-secrets.io/latest/guides/migration-3.0/
 processClusterExternalSecret: true
 
 # -- if true, the operator will process cluster push secret. Else, it will ignore them.
@@ -100,16 +148,68 @@ processClusterPushSecret: true
 # -- if true, the operator will process cluster store. Else, it will ignore them.
 processClusterStore: true
 
+# -- if true, the operator will process secret store. Else, it will ignore them.
+processSecretStore: true
+
+# -- Default time duration between reconciling (Cluster)SecretStores.
+storeRequeueInterval: ""
+
+# -- if true, the operator will process cluster generator. Else, it will ignore them.
+processClusterGenerator: true
+
 # -- if true, the operator will process push secret. Else, it will ignore them.
 processPushSecret: true
+
+# -- Enable support for generic targets (ConfigMaps, Custom Resources).
+# Warning: Using generic target. Make sure access policies and encryption are properly configured.
+# When enabled, this grants the controller permissions to create/update/delete
+# ConfigMaps and optionally other resource types specified in generic.resources.
+genericTargets:
+  # -- Enable generic target support
+  enabled: false
+  # -- List of additional resource types to grant permissions for.
+  # Each entry should specify apiGroup, resources, and verbs.
+  # Example:
+  # resources:
+  #   - apiGroup: "argoproj.io"
+  #     resources: ["applications"]
+  #     verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  resources: []
 
 # -- Specifies whether an external secret operator deployment be created.
 createOperator: true
 
+# -- if true, HTTP2 will be enabled for the services created by all controllers, currently metrics and webhook.
+enableHTTP2: false
+
+# -- TLS security profile settings applied to all controller, webhook, and certController deployments.
+# These can be overridden per-component via webhook.tls and certController.tls.
+tls:
+  # -- Minimum TLS version supported ("1.2" or "1.3"). If empty, Go defaults apply.
+  # +docs:property
+  minVersion: ""
+
+  # -- Comma-separated list of TLS cipher suites accepted by Go's tls.CipherSuites().
+  # Insecure suites are rejected. Does not apply to TLS 1.3. If empty, Go defaults apply.
+  # +docs:property
+  ciphers: ""
+
+  # -- List of TLS key exchange curves (e.g. X25519, CurveP256, or decimal CurveID).
+  # Go chooses the preference order. If empty, Go defaults apply.
+  # +docs:property
+  curvePreferences: []
+
+# -- Vault token cache configuration
+vault:
+  # -- Enable Vault token cache. External secrets will reuse the Vault token without creating a new one on each request.
+  enableTokenCache: false
+  # -- Maximum size of Vault token cache. Only used if enableTokenCache is true.
+  tokenCacheSize: 262144
+
 # -- Specifies the number of concurrent ExternalSecret Reconciles external-secret executes at
 # a time.
 concurrent: 1
-# -- Specifices Log Params to the External Secrets Operator
+# -- Specifies Log Params to the External Secrets Operator
 log:
   level: info
   timeEncoding: epoch
@@ -136,6 +236,17 @@ rbac:
   # -- Specifies whether role and rolebinding resources should be created.
   create: true
 
+  # -- Specifies whether the namespaced leader election Role and RoleBinding are created.
+  # These are only used when leaderElect is true; set to false to omit them when running
+  # without leader election. Only takes effect when rbac.create is true.
+  leaderElection:
+    create: true
+
+  # -- Specifies whether the serviceaccounts/token create permission is included in the controller RBAC.
+  # When set to false, users must create per-ServiceAccount Role/RoleBinding with resourceNames constraint
+  # to grant ESO token creation for specific ServiceAccounts referenced in SecretStore specs.
+  serviceAccountTokenCreate: true
+
   servicebindings:
     # -- Specifies whether a clusterrole to give servicebindings read access should be created.
     create: true
@@ -145,6 +256,18 @@ rbac:
 
   # -- Specifies whether permissions are aggregated to the edit ClusterRole
   aggregateToEdit: true
+
+  # -- Specifies whether permissions are aggregated to the admin ClusterRole
+  aggregateToAdmin: true
+
+generatorStatePolicy:
+  # -- If true, create a ValidatingAdmissionPolicy that lets only the controller's ServiceAccount
+  # create a GeneratorState or change its `spec`.
+  # Read the security best practices before enabling it with more than one controller.
+  create: false
+  # -- Usernames of the other controllers that create GeneratorStates in the namespaces
+  # this policy covers, in the form `system:serviceaccount:<namespace>:<name>`.
+  additionalUsernames: []  # @schema item: string
 
 ## -- Extra environment variables to add to container.
 extraEnv: []
@@ -161,11 +284,17 @@ extraObjects: []
 ## -- Extra volumes to mount to the container.
 extraVolumeMounts: []
 
+## -- Extra init containers to add to the pod.
+extraInitContainers: []
+
 ## -- Extra containers to add to the pod.
 extraContainers: []
 
 # -- Annotations to add to Deployment
 deploymentAnnotations: {}
+
+ # -- Set deployment strategy
+strategy: {}
 
 # -- Annotations to add to Pod
 podAnnotations: {}
@@ -201,6 +330,21 @@ resources:
 serviceMonitor:
   # -- Specifies whether to create a ServiceMonitor resource for collecting Prometheus metrics
   enabled: true
+
+  # -- How should we react to missing CRD "`monitoring.coreos.com/v1/ServiceMonitor`"
+  #
+  # Possible values:
+  # - `skipIfMissing`: Only render ServiceMonitor resources if CRD is present, skip if missing.
+  # - `failIfMissing`: Fail Helm install if CRD is not present.
+  # - `alwaysRender` : Always render ServiceMonitor resources, do not check for CRD.
+
+  # @schema
+  # enum:
+  # - skipIfMissing
+  # - failIfMissing
+  # - alwaysRender
+  # @schema
+  renderMode: skipIfMissing   # @schema enum: [skipIfMissing, failIfMissing, alwaysRender]
 
   # -- namespace where you want to install ServiceMonitors
   namespace: "external-secrets"
@@ -239,6 +383,18 @@ metrics:
 
   listen:
     port: 8080
+    auth:
+      # -- Enable Kubernetes RBAC-based authentication for metrics endpoint. Requires metrics.listen.secure to be true. Default value is false.
+      enabled: false
+    secure:
+      enabled: false
+      # -- if those are not set or invalid, self-signed certs will be generated
+      # -- TLS cert directory path
+      certDir: /etc/tls
+      # -- TLS cert file path
+      certFile: /etc/tls/tls.crt
+      # -- TLS key file path
+      keyFile: /etc/tls/tls.key
 
   service:
     # -- Enable if you use another monitoring tool than Prometheus to scrape the metrics
@@ -254,6 +410,10 @@ grafanaDashboard:
   # -- If true creates a Grafana dashboard.
   enabled: true
 
+  # -- Namespace where the dashboard ConfigMap should be created.
+  # Resolution order: grafanaDashboard.namespace, then namespaceOverride, then the release namespace.
+  namespace: ""
+
   # -- Label that ConfigMaps should have to be loaded as dashboards.
   sidecarLabel: "grafana_dashboard"
 
@@ -264,6 +424,59 @@ grafanaDashboard:
   # See: sidecar.dashboards.folderAnnotation for specifying the dashboard folder.
   # https://github.com/grafana/helm-charts/tree/main/charts/grafana
   annotations: {}
+
+  # -- Extra labels to add to the Grafana dashboard ConfigMap.
+  extraLabels: {}
+
+livenessProbe:
+  # -- Enabled determines if the liveness probe should be used or not. By default it's disabled.
+  enabled: false
+  # -- The body of the liveness probe settings.
+  spec:
+    # -- Bind address for the health server used by both liveness and readiness probes (--live-addr flag).
+    address: ""
+    # -- Port for the health server used by both liveness and readiness probes (--live-addr flag).
+    port: 8082
+    # -- Specify the maximum amount of time to wait for a probe to respond before considering it fails.
+    timeoutSeconds: 5
+    # -- Number of consecutive probe failures that should occur before considering the probe as failed.
+    failureThreshold: 5
+    # -- Period in seconds for K8s to start performing probes.
+    periodSeconds: 10
+    # -- Number of successful probes to mark probe successful.
+    successThreshold: 1
+    # -- Delay in seconds for the container to start before performing the initial probe.
+    initialDelaySeconds: 10
+    # -- Handler for liveness probe.
+    httpGet:
+      # -- Set this value to 'live' (for named port) or an an integer for liveness probes.
+      # @schema type: [string, integer]
+      port: live
+      # -- Path for liveness probe.
+      path: /healthz
+
+readinessProbe:
+  # -- Determines whether the readiness probe is enabled. Disabled by default. Enabling this will auto-start the health server (--live-addr) even if livenessProbe is disabled. Health server address/port are configured via livenessProbe.spec.address and livenessProbe.spec.port.
+  enabled: false
+  # -- The body of the readiness probe settings (standard Kubernetes probe spec).
+  spec:
+    # -- Specify the maximum amount of time to wait for a probe to respond before considering it fails.
+    timeoutSeconds: 5
+    # -- Number of consecutive probe failures that should occur before considering the probe as failed.
+    failureThreshold: 3
+    # -- Period in seconds for K8s to start performing probes.
+    periodSeconds: 10
+    # -- Number of successful probes to mark probe successful.
+    successThreshold: 1
+    # -- Delay in seconds for the container to start before performing the initial probe.
+    initialDelaySeconds: 10
+    # -- Handler for readiness probe.
+    httpGet:
+      # -- Set this value to 'live' (for named port) or an integer for readiness probes.
+      # @schema type: [string, integer]
+      port: live
+      # -- Path for readiness probe.
+      path: /readyz
 
 nodeSelector: {}
 
@@ -276,26 +489,59 @@ affinity: {}
 # -- Pod priority class name.
 priorityClassName: ""
 
+# -- Pod scheduler name.
+schedulerName: ""
+
+# -- Pod runtime class name.
+runtimeClassName: ""
+
 # -- Pod disruption budget - for more details see https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
 podDisruptionBudget:
-  enabled: true
+  enabled: false
   minAvailable: 1    # @schema type:[integer, string]
+  nameOverride: ""
   # maxUnavailable: "50%"
+  # unhealthyPodEvictionPolicy: AlwaysAllow
 
 # -- Run the controller on the host network
 hostNetwork: false
+
+# -- (bool) Specifies if controller pod should use hostUsers or not. If hostNetwork is true, hostUsers should be too. Only available in Kubernetes ≥ 1.33.
+# @schema type: [boolean, null]
+hostUsers:
+
+# -- Setup a networkPolicy for external-secrets
+networkPolicy:
+  # -- Specifies whether the networkPolicy should be created.
+  enabled: false
+  # -- The ingress traffic
+  # Should match the health and (optionally) metrics port
+  ingress:
+  - ports:
+    - protocol: TCP
+      # @schema type: [string, integer]
+      port: 8080  # metrics port
+    - protocol: TCP
+      # @schema type: [string, integer]
+      port: 8082  # health port
+  # -- The egress traffic
+  # The minimum egress ports required to function are:
+  #   DNS (53/udp, 53/tcp)
+  #   API server (80/tcp, 443/tcp, or 6443/tcp)
+  # You will need to customize this value to meet your needs
+  egress: []
 
 webhook:
   # -- Annotations to place on validating webhook configuration.
   annotations: {}
   # -- Specifies whether a webhook deployment be created. If set to false, crds.conversion.enabled should also be set to false otherwise the kubeapi will be hammered because the conversion is looking for a webhook endpoint.
   create: true
-  # -- Specifices the time to check if the cert is valid
+  # -- Specifies the time to check if the cert is valid
   certCheckInterval: "5m"
-  # -- Specifices the lookaheadInterval for certificate validity
+  # -- Specifies the lookaheadInterval for certificate validity
   lookaheadInterval: "168h"
-  replicaCount: 2
-  # -- Specifices Log Params to the Webhook
+  replicaCount: 1
+  # -- Specifies Log Params to the Webhook
   log:
     level: info
     timeEncoding: epoch
@@ -303,25 +549,64 @@ webhook:
   revisionHistoryLimit: 10
 
   certDir: /tmp/certs
+
+  # -- Webhook-specific TLS security profile overrides.
+  # When set, these override the global tls.* values for the webhook deployment.
+  tls:
+    # -- Minimum TLS version supported ("1.2" or "1.3"). If empty, the global tls.minVersion is used.
+    # +docs:property
+    minVersion: ""
+
+    # -- Comma-separated list of TLS cipher suites accepted by Go's tls.CipherSuites(). If empty, the global tls.ciphers is used.
+    # +docs:property
+    ciphers: ""
+
+    # -- List of TLS key exchange curves; Go chooses the preference order. If empty, the global tls.curvePreferences is used.
+    # +docs:property
+    curvePreferences: []
+
   # -- Specifies whether validating webhooks should be created with failurePolicy: Fail or Ignore
   failurePolicy: Fail
   # -- Specifies if webhook pod should use hostNetwork or not.
   hostNetwork: false
+  # -- (bool) Specifies if webhook pod should use hostUsers or not. If hostNetwork is true, hostUsers should be too. Only available in Kubernetes ≥ 1.33.
+  # @schema type: [boolean, null]
+  hostUsers:
+
+  # -- Setup a networkPolicy for external-secrets webhook
+  networkPolicy:
+    # -- Specifies whether the networkPolicy should be created.
+    enabled: false
+    # -- The ingress traffic
+    # Should match the webhook, health, and (optionally) metrics port
+    ingress:
+    - ports:
+      - protocol: TCP
+        # @schema type: [string, integer]
+        port: 8080  # metrics port
+      - protocol: TCP
+        # @schema type: [string, integer]
+        port: 8081  # health port
+      - protocol: TCP
+        # @schema type: [string, integer]
+        port: 10250  # webhook port
+    # -- The egress traffic
+    # The minimum egress ports required to function are:
+    #   DNS (53/udp, 53/tcp)
+    #   API server (80/tcp, 443/tcp, or 6443/tcp)
+    # You will need to customize this value to meet your needs
+    egress: []
+
   image:
     repository: ghcr.io/external-secrets/external-secrets
     pullPolicy: IfNotPresent
     # -- The image tag to use. The default is the chart appVersion.
-    # tag: "v0.20.1"
+    tag: ""
     # -- The flavour of tag you want to use
     flavour: ""
   imagePullSecrets: []
-  nameOverride: ""
-  fullnameOverride: ""
   # -- The port the webhook will listen to
   port: 10250
-  rbac:
-  # -- Specifies whether role and rolebinding resources should be created.
-    create: true
   serviceAccount:
     # -- Specifies whether a service account should be created.
     create: true
@@ -335,6 +620,9 @@ webhook:
     # If not set and create is true, a name is generated using the fullname template.
     name: ""
   nodeSelector: {}
+
+  # -- Specifies `hostAliases` to webhook deployment
+  hostAliases: []
 
   certManager:
     # -- Enabling cert-manager support will disable the built in secret and
@@ -372,6 +660,14 @@ webhook:
       # since the webhook will check this far in advance that the certificate is
       # valid.
       renewBefore: "360h"
+      # -- Specific settings on the privateKey and its generation
+      privateKey: {}
+        # rotationPolicy: Always
+        # algorithm: RSA
+        # size: 2048
+      # -- Specific settings on the signatureAlgorithm used on the cert.
+      # signatureAlgorithm is only valid for cert-manager v1.18.0+
+      signatureAlgorithm: ""
       # -- Add extra annotations to the Certificate resource.
       annotations: {}
 
@@ -381,18 +677,42 @@ webhook:
 
   affinity: {}
 
+  # -- Set deployment strategy
+  strategy: {}
+
     # -- Pod priority class name.
   priorityClassName: ""
 
+    # -- Pod scheduler name.
+  schedulerName: ""
+
+    # -- Pod runtime class name.
+  runtimeClassName: ""
+
   # -- Pod disruption budget - for more details see https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
   podDisruptionBudget:
-    enabled: true   # Add PDB for HA
-    minAvailable: 1
+    enabled: false
+    minAvailable: 1    # @schema type:[integer, string]
+    nameOverride: ""
+    # maxUnavailable: "50%"
+    # unhealthyPodEvictionPolicy: AlwaysAllow
 
   metrics:
 
     listen:
       port: 8080
+      auth:
+        # -- Enable Kubernetes RBAC-based authentication for webhook's metrics endpoint. Requires webhook.metrics.listen.secure to be true. Default value is false.
+        enabled: false
+      secure:
+        enabled: false
+        # -- if those are not set or invalid, self-signed certs will be generated
+        # -- TLS cert directory path
+        certDir: /etc/tls
+        # -- TLS cert file path
+        certFile: /etc/tls/tls.crt
+        # -- TLS key file path
+        keyFile: /etc/tls/tls.key
 
     service:
       # -- Enable if you use another monitoring tool than Prometheus to scrape the metrics
@@ -405,11 +725,52 @@ webhook:
       annotations: {}
 
 
-  readinessProbe:
-    # -- Address for readiness probe
-    address: ""
-    # -- ReadinessProbe port for kubelet
+  livenessProbe:
+    enabled: false
+    # -- Set this value to 'live' (for named port) or an integer for liveness probes.
+    # @schema type: [string, integer]
     port: 8081
+    timeoutSeconds: 5
+    failureThreshold: 5
+    periodSeconds: 10
+    successThreshold: 1
+    initialDelaySeconds: 10
+
+  readinessProbe:
+    enabled: true
+    address: ""
+    # -- Set this value to 'ready' (for named port) or an integer for readiness probes.
+    # @schema type: [string, integer]
+    port: 8081
+    timeoutSeconds: 5
+    failureThreshold: 3
+    periodSeconds: 5
+    successThreshold: 1
+    initialDelaySeconds: 20
+
+  startupProbe:
+    # -- Enabled determines if the startup probe should be used or not. By default it's disabled.
+    enabled: false
+    # -- Number of seconds after the container has started before the startup probe is initiated.
+    initialDelaySeconds: 10
+    # -- How often (in seconds) to perform the startup probe.
+    periodSeconds: 10
+    # -- Number of consecutive failures before the container is restarted. The startup window is initialDelaySeconds + failureThreshold * periodSeconds.
+    failureThreshold: 30
+
+  # -- (object) Lifecycle hooks of the webhook container. The default preStop hook keeps the pod serving until the
+  # API server stops sending it admission requests. Set to null to remove it. Helm merges these values with the
+  # default, so to use another preStop handler, also set `preStop.sleep` to null.
+  # @schema type: [object, null]
+  lifecycle:
+    preStop:
+      sleep:
+        seconds: 10
+
+  # -- (int) Seconds the webhook pod has to shut down, including the preStop hook. Kubernetes rejects a preStop
+  # sleep longer than this.
+  # @schema type: [integer, null]
+  terminationGracePeriodSeconds: 30
 
 
     ## -- Extra environment variables to add to container.
@@ -417,6 +778,9 @@ webhook:
 
     ## -- Map of extra arguments to pass to container.
   extraArgs: {}
+
+    ## -- Extra init containers to add to the pod.
+  extraInitContainers: []
 
     ## -- Extra volumes to pass to pod.
   extraVolumes: []
@@ -479,22 +843,41 @@ certController:
   # -- Specifies whether a certificate controller deployment be created.
   create: true
   requeueInterval: "5m"
-  replicaCount: 2
-  # -- Specifices Log Params to the Certificate Controller
+  # -- Number of replicas of the certificate controller.
+  # When deploying multiple replicas, the top-level `leaderElect` should be set to `true`.
+  replicaCount: 1
+  # -- Restrict the cert controller's informer cache to CustomResourceDefinitions and
+  # ValidatingWebhookConfigurations carrying the `external-secrets.io/component` label.
+  # Disable this only if the CRDs it manages were installed without that label.
+  enablePartialCache: true
+  # -- Specifies Log Params to the Certificate Controller
   log:
     level: info
     timeEncoding: epoch
   # -- Specifies the amount of historic ReplicaSets k8s should keep (see https://kubernetes.io/docs/concepts/workloads/controllers/deployment/#clean-up-policy)
   revisionHistoryLimit: 10
 
+  # -- CertController-specific TLS security profile overrides.
+  # When set, these override the global tls.* values for the cert-controller deployment.
+  tls:
+    # -- Minimum TLS version supported ("1.2" or "1.3"). If empty, the global tls.minVersion is used.
+    # +docs:property
+    minVersion: ""
+
+    # -- Comma-separated list of TLS cipher suites accepted by Go's tls.CipherSuites(). If empty, the global tls.ciphers is used.
+    # +docs:property
+    ciphers: ""
+
+    # -- List of TLS key exchange curves; Go chooses the preference order. If empty, the global tls.curvePreferences is used.
+    # +docs:property
+    curvePreferences: []
+
   image:
     repository: ghcr.io/external-secrets/external-secrets
     pullPolicy: IfNotPresent
-    # tag: "v0.20.1"
+    tag: ""
     flavour: ""
   imagePullSecrets: []
-  nameOverride: ""
-  fullnameOverride: ""
   rbac:
   # -- Specifies whether role and rolebinding resources should be created.
     create: true
@@ -512,28 +895,78 @@ certController:
     name: ""
   nodeSelector: {}
 
+  # -- Specifies `hostAliases` to cert-controller deployment
+  hostAliases: []
+
   tolerations: []
 
   topologySpreadConstraints: []
 
   affinity: {}
 
+  # -- Set deployment strategy
+  strategy: {}
+
   # -- Run the certController on the host network
   hostNetwork: false
+  # -- (bool) Specifies if certController pod should use hostUsers or not. If hostNetwork is true, hostUsers should be too. Only available in Kubernetes ≥ 1.33.
+  # @schema type: [boolean, null]
+  hostUsers:
+
+  # -- Setup a networkPolicy for external-secrets certController
+  networkPolicy:
+    # -- Specifies whether the networkPolicy should be created.
+    enabled: false
+    # -- The ingress traffic
+    # Should match the health and (optionally) metrics port
+    ingress:
+    - ports:
+      - protocol: TCP
+        # @schema type: [string, integer]
+        port: 8080  # metrics port
+      - protocol: TCP
+        # @schema type: [string, integer]
+        port: 8081  # health port
+    # -- The egress traffic
+    # The minimum egress ports required to function are:
+    #   DNS (53/udp, 53/tcp)
+    #   API server (80/tcp, 443/tcp, or 6443/tcp)
+    # You will need to customize this value to meet your needs
+    egress: []
 
     # -- Pod priority class name.
   priorityClassName: ""
 
+    # -- Pod scheduler name.
+  schedulerName: ""
+
+    # -- Pod runtime class name.
+  runtimeClassName: ""
+
   # -- Pod disruption budget - for more details see https://kubernetes.io/docs/concepts/workloads/pods/disruptions/
   podDisruptionBudget:
-    enabled: true
+    enabled: false
     minAvailable: 1    # @schema type:[integer, string]
+    nameOverride: ""
     # maxUnavailable: "50%"
+    # unhealthyPodEvictionPolicy: AlwaysAllow
 
   metrics:
 
     listen:
       port: 8080
+      auth:
+        # -- Enable Kubernetes RBAC-based authentication for certController's metrics endpoint. Requires certController.metrics.listen.secure to be true. Default value is false.
+        enabled: false
+      secure:
+        enabled: false
+        # -- if those are not set or invalid, self-signed certs will be generated
+        # -- TLS cert directory path
+        certDir: /etc/tls
+        # -- TLS cert file path
+        certFile: /etc/tls/tls.crt
+        # -- TLS key file path
+        keyFile: /etc/tls/tls.key
 
     service:
       # -- Enable if you use another monitoring tool than Prometheus to scrape the metrics
@@ -545,11 +978,38 @@ certController:
       # -- Additional service annotations
       annotations: {}
 
-  readinessProbe:
-    # -- Address for readiness probe
-    address: ""
-    # -- ReadinessProbe port for kubelet
+  livenessProbe:
+    enabled: false
+    # -- Set this value to 'live' (for named port) or an integer for liveness probes.
+    # @schema type: [string, integer]
     port: 8081
+    timeoutSeconds: 5
+    failureThreshold: 5
+    periodSeconds: 10
+    successThreshold: 1
+    initialDelaySeconds: 10
+
+  readinessProbe:
+    enabled: true
+    address: ""
+    # -- Set this value to 'ready' (for named port) or an integer for readiness probes.
+    # @schema type: [string, integer]
+    port: 8081
+    timeoutSeconds: 5
+    failureThreshold: 3
+    periodSeconds: 5
+    successThreshold: 1
+    initialDelaySeconds: 20
+
+  startupProbe:
+    # -- Enabled determines if the startup probe should be used or not. By default it's disabled.
+    enabled: false
+    # -- Number of seconds after the container has started before the startup probe is initiated.
+    initialDelaySeconds: 10
+    # -- How often (in seconds) to perform the startup probe.
+    periodSeconds: 10
+    # -- Number of consecutive failures before the container is restarted. The startup window is initialDelaySeconds + failureThreshold * periodSeconds.
+    failureThreshold: 30
 
     ## -- Extra environment variables to add to container.
   extraEnv: []
@@ -557,6 +1017,8 @@ certController:
     ## -- Map of extra arguments to pass to container.
   extraArgs: {}
 
+    ## -- Extra init containers to add to the pod.
+  extraInitContainers: []
 
     ## -- Extra volumes to pass to pod.
   extraVolumes: []
@@ -588,21 +1050,19 @@ certController:
     seccompProfile:
       type: RuntimeDefault
 
-  resources:
-    # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
-    # so it throttles bursty work whose average sits far below the cap. The cpu
-    # request in this block is what allocates CPU under contention (cpu.shares).
-    limits:
-      memory: 256Mi
-    requests:
-      cpu: 5m
-      memory: 32Mi
+  resources: {}
+      # requests:
+      #   cpu: 10m
+      #   memory: 32Mi
 
 # -- Specifies `dnsPolicy` to deployment
 dnsPolicy: ClusterFirst
 
 # -- Specifies `dnsOptions` to deployment
 dnsConfig: {}
+
+# -- Specifies `hostAliases` to deployment
+hostAliases: []
 
 # -- Any extra pod spec on the deployment
 podSpecExtra: {}
