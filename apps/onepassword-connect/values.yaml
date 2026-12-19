@@ -24,8 +24,8 @@ connect:
       limits:
         memory: 128Mi
       requests:
-        cpu: 0.2
-        memory: 32Mi
+        cpu: 25m
+        memory: 40Mi
     # -- The port the Connect API is served on when TLS is disabled
     httpPort: 8080
     # -- The port the Connect API is served on when TLS is enabled
@@ -73,7 +73,7 @@ connect:
       limits:
         memory: 128Mi
       requests:
-        cpu: 0.1
+        cpu: 10m
         memory: 32Mi
     # -- The port serving the health of the Sync container
     httpPort: 8081
@@ -164,7 +164,7 @@ connect:
   ## Pod Disruption Budget for the Connect pod
   pdb:
     # -- Enable Pod Disruption Budget for the Connect pod
-    enabled: true
+    enabled: false
     # -- Additional annotations to be added to the PDB Connect
     annotations: {}
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%)
