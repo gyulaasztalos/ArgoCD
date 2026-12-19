@@ -3,7 +3,7 @@
 # Declare variables to be passed into your templates.
 image:
   repository: ghcr.io/kube-vip/kube-vip
-  pullPolicy: Always
+  pullPolicy: IfNotPresent
   # Overrides the image tag whose default is the chart appVersion.
   # tag: "v0.7.0"
   tag: "v1.3.2"
@@ -90,7 +90,6 @@ securityContext:
     add:
       - NET_ADMIN
       - NET_RAW
-      - SYS_TIME
     drop:
       - ALL
 
@@ -105,7 +104,7 @@ resources:
     memory: 256Mi
   requests:
     cpu: 25m
-    memory: 32Mi
+    memory: 40Mi
   # We usually recommend not to specify default resources and to leave this as a conscious
   # choice for the user. This also increases chances charts run on environments with little
   # resources, such as Minikube. If you do want to specify resources, uncomment the following
@@ -146,9 +145,6 @@ affinity:
   nodeAffinity:
     requiredDuringSchedulingIgnoredDuringExecution:
       nodeSelectorTerms:
-        - matchExpressions:
-            - key: node-role.kubernetes.io/master
-              operator: Exists
         - matchExpressions:
             - key: node-role.kubernetes.io/control-plane
               operator: Exists
