@@ -170,9 +170,9 @@ readinessProbe:
 startupProbe:
   enabled: false
   initialDelaySeconds: 0
-  periodSeconds: 20
-  timeoutSeconds: 10
-  failureThreshold: 5
+  periodSeconds: 10
+  timeoutSeconds: 1
+  failureThreshold: 3
   successThreshold: 1
 ## @param customLivenessProbe Custom livenessProbe that overrides the default one
 ##
@@ -189,8 +189,11 @@ customStartupProbe: {}
 ## @param resources.requests [object] The requested resources for the Sealed Secret containers
 ##
 resources:
-  limits: {}
-  requests: {}
+  limits:
+    memory: 512Mi
+  requests:
+    cpu: 10m
+    memory: 48Mi
 ## Configure Pods Security Context
 ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
 ## @param podSecurityContext.enabled Enabled Sealed Secret pods' Security Context
@@ -479,7 +482,7 @@ metrics:
   prometheusRule:
     ## @param metrics.prometheusRule.enabled Specify if a PrometheusRule will be deployed for Prometheus Operator
     ##
-    enabled: false
+    enabled: true
 
     ## @param metrics.prometheusRule.namespace Namespace where Prometheus Operator is running in
     ##
@@ -587,10 +590,10 @@ metrics:
 pdb:
   ## @param pdb.create Specifies whether a PodDisruptionBudget should be created
   ##
-  create: true
+  create: false
   ## @param pdb.minAvailable The minimum number of pods (non number to omit)
   ##
-  minAvailable: ""
+  minAvailable: 1
   ## @param pdb.maxUnavailable The maximum number of unavailable pods (non number to omit)
   ##
-  maxUnavailable: 1
+  maxUnavailable: ""
