@@ -1,0 +1,7 @@
+master:
+  ## @param master.extraVolumes Extra volumes
+  extraVolumes: []
+  ## @param master.extraVolumeMounts Extra volume mounts
+  extraVolumeMounts: []
+  ## @param master.sidecars Sidecars
+  sidecars: []

@@ -37,6 +37,9 @@ REPO_ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_outp
                            text=True, check=True).stdout.strip()
 WORK_ROOT = os.environ.get("CVS_WORK") or os.path.join(tempfile.gettempdir(), "chart-values-sync")
 EMPTY_VALUES = ("", None, {}, [])
+IMAGE_TAG_KEYS = ("tag", "digest")
+UPSTREAM_ANNOTATION_RE = re.compile(r"^##\s*@(param|section|skip|extra)\b")
+COMMENTED_KEY_RE = re.compile(r"^\s*#\s*(?P<key>[A-Za-z0-9_.\-/]+)\s*:(?:\s+(?P<value>.*))?$")
 
 # Labels/annotations that change with every chart version and only add noise to a diff.
 NOISE_LABELS = ("helm.sh/chart", "app.kubernetes.io/version", "chart", "heritage")
@@ -491,10 +494,15 @@ def apply_customization(target_lines, mine_lines, mine_nodes, path):
                 anchor = path[:depth]
                 break
     if anchor is None:
-        # Brand-new top-level key: append it at the end of the file.
+        # Brand-new top-level key: put it where upstream shows it as a commented example
+        # (`# hostname: rancher.my.org`), else append it at the end of the file.
         source = mine_nodes.get(path[:1])
         if not source:
             return target_lines, f"manual: {fmt_path(path)} not found in either file"
+        placeholder = commented_placeholder(target_lines, path[0], 0, 0, len(target_lines) - 1)
+        if placeholder is not None:
+            return (target_lines[:placeholder] + node_text(mine_lines, source, 0)
+                    + target_lines[placeholder + 1:]), "replaced upstream's commented example"
         return target_lines + [""] + node_text(mine_lines, source, 0), "appended at end of file"
 
     target = target_nodes[anchor]
@@ -527,6 +535,11 @@ def apply_customization(target_lines, mine_lines, mine_nodes, path):
         child_indent = target.indent + 2
     # Keep the owner's order: insert before the first later sibling (in the owner's file)
     # that upstream also has, above that sibling's own comment lines; else at the end.
+    placeholder = commented_placeholder(target_lines, child[-1], child_indent, target.line + 1, target.end)
+    if placeholder is not None:
+        text = node_text(mine_lines, source, child_indent,
+                         with_comments=not comments_already_above(target_lines, None, mine_lines, source, placeholder))
+        return (target_lines[:placeholder] + text + target_lines[placeholder + 1:]), f"inserted under {fmt_path(anchor)}"
     insert_at = target.end + 1
     later = sorted((node for node in mine_nodes.values()
                     if node.path[:-1] == anchor and node.line > source.line), key=lambda node: node.line)
@@ -536,9 +549,31 @@ def apply_customization(target_lines, mine_lines, mine_nodes, path):
             while insert_at > target.line + 1 and target_lines[insert_at - 1].strip().startswith("#"):
                 insert_at -= 1
             break
-    return (target_lines[:insert_at] + node_text(mine_lines, source, child_indent,
-                                                 with_comments=not comments_already_above(target_lines, None, mine_lines, source, insert_at))
-            + target_lines[insert_at:]), f"inserted under {fmt_path(anchor)}"
+    else:
+        # No later sibling upstream has: if the owner's node is followed by upstream comment
+        # lines (an example block) inside the same map, stay above them as in the owner's file.
+        follow = source.end + 1
+        while follow < len(mine_lines) and (not mine_lines[follow].strip() or follow in OWN_COMMENTS):
+            follow += 1
+        if follow < len(mine_lines) and mine_lines[follow].strip().startswith("#"):
+            wanted = mine_lines[follow].strip()
+            hits = [n for n in range(target.line + 1, target.end + 1) if target_lines[n].strip() == wanted]
+            if len(hits) == 1:
+                insert_at = hits[0]
+    with_comments = not comments_already_above(target_lines, None, mine_lines, source, insert_at)
+    text = node_text(mine_lines, source, child_indent, with_comments=with_comments)
+    first = leading_own_comments(mine_lines, source) if with_comments else source.line
+    if first > 0 and not mine_lines[first - 1].strip() and insert_at > 0 and target_lines[insert_at - 1].strip():
+        text = [""] + text          # keep the blank line the owner had above the block
+    return (target_lines[:insert_at] + text + target_lines[insert_at:]), f"inserted under {fmt_path(anchor)}"
+
+
+def commented_placeholder(lines, key, indent, first, last):
+    """Line number of upstream's single commented example `# key: ...` at `indent` between
+    first and last, or None."""
+    pattern = re.compile(r"^" + " " * indent + r"#\s?" + re.escape(str(key)) + r"\s*:")
+    hits = [n for n in range(first, last + 1) if n < len(lines) and pattern.match(lines[n])]
+    return hits[0] if len(hits) == 1 else None
 
 
 # ------------------------------------------------------------------------- render
@@ -696,8 +731,11 @@ def analyze_chart(chart, values_text, target_version):
     for version, score, _ in valid:
         text = upstream_values_text(chart, version)
         base_comments.update(line.strip() for line in text.splitlines() if line.strip().startswith("#"))
+    # Bitnami-style doc annotations (`## @param x.y ...`) are always upstream text, also when
+    # the wording comes from a version older than the scanned history.
     custom_comments = [(number + 1, line.strip()) for number, line in enumerate(values_text.splitlines())
-                       if line.strip().startswith("#") and line.strip() not in base_comments]
+                       if line.strip().startswith("#") and line.strip() not in base_comments
+                       and not UPSTREAM_ANNOTATION_RE.match(line.strip())]
 
     return {
         "chart": chart.name, "base": base_version, "target": target_version,
@@ -779,22 +817,52 @@ def merged_text(chart, values_text, result):
         lines, note = apply_customization(lines, mine_lines, mine_nodes, path)
         if note.startswith("manual") or note.startswith("appended"):
             notes.append(f"{fmt_path(path)}: {note}")
-    lines, commented, consumed = comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, result)
+    lines, commented, consumed = comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, result, chart)
+    lines, tags = comment_out_image_tags(lines, result)
+    if tags:
+        notes.append(f"image tags left to the chart (commented out): {', '.join(fmt_path(path) for path in tags)}")
     notes += [f"{fmt_path(path)}: commented out, as in your file ({text})" for path, text in commented]
     OWN_COMMENTS.difference_update(consumed)      # those `# key:` lines are handled above
-    lines, unplaced = restore_own_comment_blocks(lines, mine_lines, mine_nodes)
+    lines, unplaced, dropped = restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed)
     notes += [f"own comment not re-placed (L{first + 1}-{last + 1}, {where}): {text}" for first, last, where, text in unplaced]
+    notes += [f"dropped L{number + 1}: {text} (a commented copy of a key you set for real)" for number, text in dropped]
     OWN_COMMENTS.clear()
     return "\n".join(lines) + "\n", notes
 
 
-def restore_own_comment_blocks(lines, mine_lines, mine_nodes):
-    """Put every block of the owner's own comments back above the key it documents, also
-    when that key is not customized (a comment explaining why a default is kept). A block is
-    a run of own comments and bare `#` lines; its key is the next non-comment line. Blocks
-    whose next line is not a key (inside a list, end of a section) are returned unplaced."""
+def enclosing_node(nodes, number):
+    """The deepest map node whose block contains line `number` (None at top level)."""
+    best = None
+    for node in nodes.values():
+        if node.kind == "map" and node.line < number <= node.end:
+            if best is None or len(node.path) > len(best.path):
+                best = node
+    return best
+
+
+def node_ending_at(nodes, number):
+    """The deepest node whose last line is `number`."""
+    best = None
+    for node in nodes.values():
+        if node.end == number and (best is None or len(node.path) > len(best.path)):
+            best = node
+    return best
+
+
+def restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed=None):
+    """Put every block of the owner's own comments back where it sits in the owner's file,
+    also when its key is not customized (a comment explaining why a default is kept). A block
+    is a run of own comments and bare `#` lines. Its anchor, in this order:
+      1. the line right below it is a key → above that key;
+      2. the line right below it is a `# key:` the merge commented out → above that line;
+      3. the line right above it ends a node (`users: []`, a list) → right after that node;
+      4. otherwise the next key below it, across upstream comments.
+    A block that is only `# key: ...` for a key the owner sets for real is a leftover copy
+    of the upstream default and is dropped. Returns (lines, unplaced, dropped)."""
+    consumed = consumed or {}
     by_line = {node.line: path for path, node in mine_nodes.items()}
     unplaced = []
+    dropped = []
     number = 0
     blocks = []
     while number < len(mine_lines):
@@ -808,36 +876,97 @@ def restore_own_comment_blocks(lines, mine_lines, mine_nodes):
             blocks.append((first, last))
         else:
             number += 1
+
+    def shifted(block, source_indent, target_indent):
+        shift = target_indent - source_indent
+        return [(" " * shift + line) if shift >= 0 else line[min(-shift, indent_of(line)):] for line in block]
+
     for first, last in reversed(blocks):
         block = mine_lines[first: last + 1]
-        follow = last + 1
-        while follow < len(mine_lines) and (not mine_lines[follow].strip() or mine_lines[follow].strip().startswith("#")):
-            follow += 1
-        path = by_line.get(follow)
+        texts = [line for line in block if line.strip() != "#"]
+
+        # Leftover `# key: value` next to the owner's real `key:` in the same parent.
+        parent = enclosing_node(mine_nodes, first)
+        prefix = parent.path if parent else ()
+        keys = [COMMENTED_KEY_RE.match(line) for line in texts]
+        if texts and all(keys) and all(prefix + (match.group("key"),) in mine_nodes for match in keys):
+            dropped += [(first + index, line.strip()) for index, line in enumerate(block) if line.strip() != "#"]
+            continue
+
         merged_nodes = index_nodes(lines)
-        if path is None or path not in merged_nodes:
-            where = "no key below it" if path is None else f"key {fmt_path(path)} not in the new file"
-            unplaced.append((first, last, where, block[0].strip()[:80]))
+        window_texts = {line.strip() for line in texts}
+
+        def already_there(at):
+            window = {line.strip() for line in lines[max(0, at - len(block) - 12): at + len(block) + 12]}
+            return window_texts <= window
+
+        below = last + 1
+        while below < len(mine_lines) and not mine_lines[below].strip():
+            below += 1
+        above = first - 1
+        while above >= 0 and not mine_lines[above].strip():
+            above -= 1
+
+        insert_at = None
+        indent = None
+        # 1. a key right below
+        path = by_line.get(below)
+        if path is not None and path in merged_nodes:
+            insert_at = merged_nodes[path].line
+            indent = merged_nodes[path].indent - mine_nodes[path].indent
+        # 2. a commented-out key right below
+        elif below in consumed:
+            parent_path, text = consumed[below]
+            lo, hi = 0, len(lines) - 1
+            if parent_path and parent_path in merged_nodes:
+                lo, hi = merged_nodes[parent_path].line, merged_nodes[parent_path].end
+            hits = [n for n in range(lo, hi + 1) if lines[n].strip() == text]
+            if len(hits) == 1:
+                insert_at = hits[0]
+                if parent_path and parent_path in merged_nodes and parent_path in mine_nodes:
+                    indent = merged_nodes[parent_path].indent - mine_nodes[parent_path].indent
+                else:
+                    indent = 0
+        # 3. right after the node that ends just above
+        if insert_at is None and above >= 0 and not mine_lines[above].strip().startswith("#"):
+            node = node_ending_at(mine_nodes, above)
+            if node is not None and node.path in merged_nodes:
+                target = merged_nodes[node.path]
+                insert_at = target.end + 1
+                indent = target.indent - node.indent
+        # 4. the next key below, across upstream comments
+        if insert_at is None:
+            follow = last + 1
+            while follow < len(mine_lines) and (not mine_lines[follow].strip() or mine_lines[follow].strip().startswith("#")):
+                follow += 1
+            path = by_line.get(follow)
+            if path is None or path not in merged_nodes:
+                where = "no key below it" if path is None else f"key {fmt_path(path)} not in the new file"
+                unplaced.append((first, last, where, block[0].strip()[:80]))
+                continue
+            insert_at = merged_nodes[path].line
+            indent = merged_nodes[path].indent - mine_nodes[path].indent
+        if already_there(insert_at):
             continue
-        target = merged_nodes[path]
-        window = {line.strip() for line in lines[max(0, target.line - len(block) - 12): target.line]}
-        if all(line.strip() in window for line in block if line.strip() != "#"):
-            continue
-        shift = target.indent - mine_nodes[path].indent
-        moved = [(" " * shift + line) if shift >= 0 else line[min(-shift, indent_of(line)):] for line in block]
-        lines = lines[: target.line] + moved + lines[target.line:]
-    return lines, unplaced
+        moved = shifted(block, 0, indent) if indent >= 0 else [line[min(-indent, indent_of(line)):] for line in block]
+        lines = lines[: insert_at] + moved + lines[insert_at:]
+    return lines, unplaced, dropped
 
 
-def comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, result):
+def comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, result, chart):
     """A key upstream sets that the owner commented out on purpose (`# tag: 0.32.2`, so the
     image follows the chart's appVersion) must stay commented out. Detected by: the key is
     absent from the owner's file, and an own comment `# <key>:` (one no upstream version has)
-    sits inside the same parent block of the owner's file. Single-line scalars only."""
+    sits inside the same parent block of the owner's file. Single-line scalars only.
+    The commented line is upstream's current line when the owner's value is an old upstream
+    default (the comment then shows today's default), and the owner's own line otherwise
+    (`# repository: bitnamilegacy/redis` is the owner's alternative, not a stale default).
+    Returns (lines, commented, consumed) with consumed = {owner line: (parent path, text)}."""
     mine_flat = flatten(yaml_to_obj(values_text))
     own_comments = {number - 1 for number, _text in result["custom_comments"]}
+    history = [upstream_flat(chart, version) for version, score, _ in result["scores"] if score is not None]
     commented = []
-    consumed = set()
+    consumed = {}
     for path, node in sorted(index_nodes(lines).items(), key=lambda item: -item[1].line):
         if node.kind != "scalar" or node.line != node.end or path in mine_flat:
             continue
@@ -851,10 +980,43 @@ def comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, resul
         if not hits:
             continue
         indent = " " * node.indent
-        lines[node.line] = indent + "# " + lines[node.line][node.indent:]
-        commented.append((path, mine_lines[hits[0]].strip()))
-        consumed.update(hits)
+        owner_line = mine_lines[hits[0]].strip()
+        match = COMMENTED_KEY_RE.match(owner_line)
+        try:
+            owner_value = yaml_to_obj(f"v: {match.group('value') or ''}").get("v") if match else None
+        except RuntimeError:
+            owner_value = None
+        upstream_values = {json.dumps(flat.get(path), sort_keys=True) for flat in history if path in flat}
+        if path[-1] in IMAGE_TAG_KEYS or json.dumps(owner_value, sort_keys=True) in upstream_values:
+            lines[node.line] = indent + "# " + lines[node.line][node.indent:]
+        else:
+            lines[node.line] = indent + owner_line
+        commented.append((path, owner_line))
+        for number in hits:
+            consumed[number] = (parent, lines[node.line].strip())
     return lines, commented, consumed
+
+
+def comment_out_image_tags(lines, result):
+    """The owner's convention: image tags are commented out so they follow the chart (and
+    Renovate never bumps a copy). Comment out every single-line `tag:`/`digest:` scalar the
+    owner did not customize, in an image map (named `image`/`*Image`, or holding `repository`,
+    `registry` or `image`). Render-neutral:
+    an absent key takes the chart's default, which is the same value."""
+    custom = {path for path, _value in result["rows"]["apply"]}
+    nodes = index_nodes(lines)
+    done = []
+    for path, node in sorted(nodes.items(), key=lambda item: -item[1].line):
+        if path[-1] not in IMAGE_TAG_KEYS or node.kind != "scalar" or node.line != node.end or path in custom:
+            continue
+        parent = path[:-1]
+        image_like = (parent and str(parent[-1]).lower().endswith("image")) or any(
+            parent + (key,) in nodes for key in ("repository", "registry", "image"))
+        if not image_like:
+            continue
+        lines[node.line] = " " * node.indent + "# " + lines[node.line][node.indent:]
+        done.append(path)
+    return lines, sorted(done, key=fmt_path)
 
 
 def check_merge(values_text, merged, result, chart):

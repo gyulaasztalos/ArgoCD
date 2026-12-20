@@ -1,0 +1,11 @@
+securityContext:
+  allowPrivilegeEscalation: false
+  privileged: false
+  # Note: readOnlyRootFilesystem is NOT set, the app writes a cache.
+
+# =============================================================================
+# NetworkPolicy
+# =============================================================================
+
+networkPolicy:
+  enabled: false

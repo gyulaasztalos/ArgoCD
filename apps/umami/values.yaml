@@ -325,13 +325,13 @@ securityContext:
   capabilities:
     drop:
       - ALL
+  # Note: readOnlyRootFilesystem is NOT set — Next.js writes a cache under
+  # /app/.next at runtime.
 
 # =============================================================================
 # NetworkPolicy
 # =============================================================================
 
-  # Note: readOnlyRootFilesystem is NOT set — Next.js writes a cache under
-  # /app/.next at runtime.
 networkPolicy:
   # -- Enable NetworkPolicy resources
   enabled: false

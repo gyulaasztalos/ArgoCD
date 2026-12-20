@@ -1,0 +1,10 @@
+image:
+  registry: docker.io
+  repository: vendor/app
+  tag: "1.1"
+  pullPolicy: IfNotPresent
+sidecar:
+  image:
+    repository: vendor/sidecar
+    tag: "2.1"
+extra: false

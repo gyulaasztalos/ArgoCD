@@ -1,0 +1,27 @@
+name: chart-values-sync tests
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - ".claude/skills/chart-values-sync/**"
+      - ".github/workflows/chart-values-sync-tests.yml"
+  pull_request:
+    branches: [main]
+    paths:
+      - ".claude/skills/chart-values-sync/**"
+      - ".github/workflows/chart-values-sync-tests.yml"
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - name: Show tool versions
+        run: |
+          python3 --version
+          yq --version
+      - name: Compile cvs.py
+        run: python3 -m py_compile .claude/skills/chart-values-sync/scripts/cvs.py
+      - name: Run the merge fixture tests
+        run: python3 -m unittest discover -v -s .claude/skills/chart-values-sync/tests

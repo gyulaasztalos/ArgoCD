@@ -1,0 +1,12 @@
+master:
+  ## @param master.extraVolumes Extra volumes
+  extraVolumes:
+    - name: acl
+      secret:
+        secretName: acl
+  ## @param master.extraVolumeMounts Extra volume mounts
+  extraVolumeMounts:
+    - name: acl
+      mountPath: /etc/acl
+  ## @param master.sidecars Sidecars
+  sidecars: []

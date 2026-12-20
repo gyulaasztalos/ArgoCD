@@ -1,0 +1,7 @@
+# Fully qualified name to reach your server
+# hostname: server.my.org
+
+replicas: 3
+image:
+  repository: vendor/server
+  # tag: "v0.7.0"

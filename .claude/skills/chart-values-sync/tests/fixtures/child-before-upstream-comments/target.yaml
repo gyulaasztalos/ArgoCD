@@ -1,0 +1,13 @@
+sub:
+  prometheus:
+    serviceMonitor:
+      # -- Enable ServiceMonitor.
+      enabled: false
+      # To rename the metrics, configure metric relabelings:
+      # metricRelabelings:
+      # - sourceLabels: [__name__]
+      #   targetLabel: "__name__"
+
+networkpolicies:
+  enabled: false
+  defaultDeny: false

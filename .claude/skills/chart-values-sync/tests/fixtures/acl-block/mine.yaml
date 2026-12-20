@@ -1,0 +1,16 @@
+auth:
+  enabled: true
+  acl:
+    ## @param auth.acl.users List of users
+    users: []
+    #  - username: "app"
+    #    keys: "~app:*"
+    ## @param auth.acl.userSecret Name of the Secret with user credentials.
+    # A Secret from SealedSecrets is not there at render time,
+    # so the ACL file is mounted from our own Secret instead.
+    # userSecret: acl-users
+## @param commonConfiguration Common configuration
+##
+commonConfiguration: |-
+  appendonly yes
+  maxmemory 512mb

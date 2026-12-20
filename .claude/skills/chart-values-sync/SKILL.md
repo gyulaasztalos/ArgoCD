@@ -62,14 +62,24 @@ How it works, so its output can be trusted and its gaps known:
   The merge checks itself: the merged file's customizations against the target must equal
   the planned set exactly, or it prints `CHECK` lines.
 - **The owner's own comments are kept.** Comment lines no scanned upstream version has
-  are the owner's. A block of them directly above a key goes back above that key, whether
-  the key is customized or not (such comments often explain why a default is kept). Blocks
-  with no key below them are reported as `own comment not re-placed`: place those by hand.
-- **Keys the owner commented out stay commented out.** The owner comments out `image.tag`
-  so the image follows the chart's appVersion (and Renovate only bumps the chart). When
-  upstream sets a key the owner's file lacks, and the owner's file has its own `# <key>:`
-  comment in the same block, the merge comments the upstream line out too (`NOTE ...
-  commented out`). The key was unset before, so the render cannot change.
+  are the owner's; Bitnami `## @param ...` doc lines never are (old upstream wording). A block
+  of them goes back where it sat: above the key right below it; above a `# key:` the merge
+  commented out; right after the node that ends just above it (`users: []` + commented
+  examples, a list); else above the next key. A block that is only `# key: ...` next to the
+  owner's real `key:` is a leftover copy of the default and is dropped (`NOTE dropped`).
+  Blocks that fit none of these are reported as `own comment not re-placed`: place by hand.
+- **Keys the owner commented out stay commented out.** When upstream sets a key the owner's
+  file lacks, and the owner's file has its own `# <key>:` comment in the same block, the
+  merge comments the key out too (`NOTE ... commented out`). For image tags, and when the
+  owner's value is an old upstream default, the comment is upstream's current line; otherwise
+  it is the owner's own line (`# repository: bitnamilegacy/redis` is an alternative they
+  noted, not a stale default). The key was unset before, so the render cannot change.
+- **Image tags are left to the chart.** Every `tag:`/`digest:` in an image map that the owner
+  did not customize is commented out (`NOTE image tags left to the chart`), so Renovate never
+  bumps a copy. Render-neutral: an absent key takes the chart's default, the same value.
+- **New keys go where upstream shows them.** A key upstream only has as a commented example
+  (`# hostname: rancher.my.org`) replaces that line. A new child keeps its place relative to
+  the upstream comments that follow it in the owner's file.
 - **verify** renders the target chart with the old file and with the new one. Helm merges a
   values file over the chart defaults, so the two renders are identical *except* where a
   full copy had frozen an old default that upstream has since changed. Every difference must
@@ -98,8 +108,8 @@ When a Renovate PR bumps a chart major (or the owner asks what to check before m
      default/template; a removed key may have been renamed (search the target values).
    - **Not in upstream values**: decide per key (usually stale); keep one only on evidence
      that a template reads it.
-   - **Your own comment lines**: comments inside a customized block travel automatically;
-     a custom comment elsewhere (above an untouched key) must be re-placed by hand.
+   - **Your own comment lines**: the merge re-places them (see above); check the ones it
+     reports as not re-placed, and skim the diff for the rest.
    - **full copy vs overrides only**: an overrides-only file is not the owner's convention;
      ask whether to convert it before syncing.
 2. `merge <app> --write`, then fix any `NOTE manual:` / `CHECK` lines by hand.
@@ -133,3 +143,20 @@ Update it as each step lands.
   `patches:` are not applied, which is fine for a values sync. Never run
   `kustomize build --enable-helm` inside the repo (it drops the chart into apps/<name>/charts/).
 - Hand-run shell is zsh: no word splitting of `${VAR}`; pass helm flags as an array.
+
+## Tests
+
+`tests/` holds offline fixture tests for the merge (no helm, cluster or network; needs `yq`
+and `git`), run in CI by `.github/workflows/chart-values-sync-tests.yml` on every change
+under this skill:
+
+```bash
+python3 -m unittest discover -s .claude/skills/chart-values-sync/tests
+```
+
+Each `tests/fixtures/<case>/` holds `base.yaml`, `target.yaml`, `mine.yaml` and the reviewed
+`expected.yaml` (optional `notes.txt`, `templates.txt`). **When a merge goes wrong on a real
+app, add a minimal fixture that reproduces it before fixing `cvs.py`**, then regenerate with
+`CVS_UPDATE_GOLDEN=1` and review every changed `expected.yaml`. Also re-run the merge of the
+apps already synced (`--values-ref <sync commit>^ --target <version>`) and compare with the
+committed result.

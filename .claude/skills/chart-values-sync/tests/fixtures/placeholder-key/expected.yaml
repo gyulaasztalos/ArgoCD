@@ -1,0 +1,8 @@
+# Fully qualified name to reach your server
+hostname: server.home.example
+
+replicas: 1
+image:
+  repository: vendor/server
+  tag: v1.3.2
+priorityClassName: ""

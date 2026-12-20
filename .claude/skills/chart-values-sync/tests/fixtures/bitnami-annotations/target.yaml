@@ -1,0 +1,4 @@
+service:
+  ## @param service.sessionAffinityConfig Additional settings. Ignored if sessionAffinity is None
+  sessionAffinityConfig: {}
+  type: ClusterIP

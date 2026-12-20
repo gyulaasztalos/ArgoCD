@@ -1,0 +1,4 @@
+service:
+  ## @param service.sessionAffinityConfig Additional settings for the sessionAffinity
+  sessionAffinityConfig: {}
+  type: NodePort

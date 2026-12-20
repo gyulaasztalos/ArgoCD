@@ -1,0 +1,15 @@
+# -- Container security context.
+securityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+  privileged: false
+  # Note: readOnlyRootFilesystem is NOT set, the app writes a cache.
+
+# =============================================================================
+# NetworkPolicy
+# =============================================================================
+
+networkPolicy:
+  enabled: false

@@ -1,0 +1,10 @@
+securityContext:
+  allowPrivilegeEscalation: false
+  privileged: false
+
+# =============================================================================
+# NetworkPolicy
+# =============================================================================
+
+networkPolicy:
+  enabled: false

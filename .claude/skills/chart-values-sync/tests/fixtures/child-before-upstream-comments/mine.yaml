@@ -1,0 +1,22 @@
+sub:
+  prometheus:
+    serviceMonitor:
+      # -- Enable ServiceMonitor.
+      enabled: true
+      # Copy the node name off the scrape target's pod metadata.
+      relabelings:
+        - sourceLabels: [__meta_kubernetes_pod_node_name]
+          targetLabel: node
+      # Left un-renamed on purpose.
+      #
+      # To rename the metrics, configure metric relabelings:
+      # metricRelabelings:
+      # - sourceLabels: [__name__]
+      #   targetLabel: "__name__"
+
+  # NOTE the doubled key below.
+  sub:
+    priorityClassName: "system-node-critical"
+
+networkpolicies:
+  enabled: false

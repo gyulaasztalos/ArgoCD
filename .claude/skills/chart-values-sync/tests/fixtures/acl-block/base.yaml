@@ -1,0 +1,11 @@
+auth:
+  enabled: true
+  acl:
+    ## @param auth.acl.users List of users
+    users: []
+    ## @param auth.acl.userSecret Name of the Secret with user credentials.
+    userSecret: ""
+## @param commonConfiguration Common configuration
+##
+commonConfiguration: |-
+  appendonly yes
