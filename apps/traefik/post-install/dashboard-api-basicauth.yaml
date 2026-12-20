@@ -1,7 +1,7 @@
 apiVersion: traefik.io/v1alpha1
 kind: IngressRoute
 metadata:
-  name: traefik-dashboard
+  name: traefik-dashboard-api
   namespace: traefik
 spec:
   ingressClassName: traefik-external
@@ -9,16 +9,9 @@ spec:
     - websecure
   routes:
     - kind: Rule
-      match: Host(`traefik.local.asztalos.net`) && PathPrefix(`/api/`)
-      priority: 25  # Higher than your main route
-      services:
-        - name: api@internal
-          kind: TraefikService
-    - match: Host(`traefik.local.asztalos.net`)
-      kind: Rule
-      priority: 20
+      match: Host(`traefik.local.asztalos.net`) && PathPrefix(`/api/`) && HeaderRegexp(`Authorization`, `^Basic .+`)
       middlewares:
-        - name: authentik
+        - name: traefik-dashboard-basicauth
           namespace: traefik
       services:
         - name: api@internal

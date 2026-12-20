@@ -28,7 +28,7 @@ deployment:
   kind: DaemonSet
   # -- Number of pods of the deployment (only applies when kind == Deployment).
   # Set to null to omit spec.replicas, e.g. when an external controller (HPA/KEDA) owns scaling.
-  replicas: 3  # @schema type:[integer, null];minimum:0
+  replicas: 1  # @schema type:[integer, null];minimum:0
   # -- (int) Number of old history to retain to allow rollback (If not set, default Kubernetes value is set to 10)
   revisionHistoryLimit:  # @schema type:[integer, null];minimum:0
   # -- Amount of time (in seconds) before Kubernetes will send the SIGKILL signal if Traefik does not shut down
@@ -123,11 +123,11 @@ deployment:
 # -- [Pod Disruption Budget](https://kubernetes.io/docs/reference/kubernetes-api/policy-resources/pod-disruption-budget-v1/)
 # @default -- See _values.yaml_
 podDisruptionBudget:  # @schema additionalProperties: false
-  enabled: true
+  enabled: false
   # -- (string/int) Maximum number or percentage of pods that can be unavailable.
   maxUnavailable:  # @schema type:[string, integer, null];minimum:0
   # -- (string/int) Minimum number or percentage of pods that must stay available.
-  minAvailable: 1   # @schema type:[string, integer, null];minimum:0
+  minAvailable:    # @schema type:[string, integer, null];minimum:0
   # -- Set [unhealthy pod eviction policy](https://kubernetes.io/docs/tasks/run-application/configure-pdb/#unhealthy-pod-eviction-policy). When unset, Kubernetes uses IfHealthyBudget.
   unhealthyPodEvictionPolicy:  # @schema enum:[IfHealthyBudget, AlwaysAllow, null]; type:[string, null]
 
@@ -248,7 +248,7 @@ ingressRoute:
     # -- Additional ingressRoute labels (e.g. for filtering IngressRoute by custom labels)
     labels: {}
     # -- The router match rule used for the dashboard ingressRoute
-    matchRule: PathPrefix(`/dashboard`) || PathPrefix(`/api`)
+    matchRule: Host(`traefik.local.asztalos.net`)
     # -- The internal service used for the dashboard ingressRoute
     # @default -- api@internal
     services:
@@ -257,11 +257,15 @@ ingressRoute:
     # -- Specify the allowed entrypoints to use for the dashboard ingress route, (e.g. traefik, web, websecure).
     # By default, it's using traefik entrypoint, which is not exposed.
     # /!\ Do not expose your dashboard without any protection over the internet /!\
-    entryPoints: ["traefik"]
+    entryPoints: ["websecure"]
     # -- Additional ingressRoute middlewares (e.g. for authentication)
-    middlewares: []
+    middlewares:
+      - name: authentik
+        namespace: traefik
     # -- TLS options (e.g. secret containing certificate)
-    tls: {}
+    tls:
+      store:
+        name: default
   healthcheck:
     # -- Create an IngressRoute for the healthcheck probe
     enabled: false
@@ -288,8 +292,8 @@ updateStrategy:  # @schema additionalProperties: false
   # -- Customize updateStrategy of Deployment or DaemonSet
   type: RollingUpdate
   rollingUpdate:
-    maxUnavailable: 1  # @schema type:[integer, string, null]
-    maxSurge: ""        # @schema type:[integer, string, null]
+    maxUnavailable: 0  # @schema type:[integer, string, null]
+    maxSurge: 1        # @schema type:[integer, string, null]
 
 readinessProbe:  # @schema additionalProperties: false
   # -- The number of consecutive failures allowed before considering the probe as failed.
@@ -328,7 +332,7 @@ providers:
     # -- Allows IngressRoute to reference resources in namespace other than theirs
     allowCrossNamespace: true
     # -- Allows to reference ExternalName services in IngressRoute
-    allowExternalNameServices: true
+    allowExternalNameServices: false
     # -- Allows to return 503 when there are no endpoints available
     allowEmptyServices: true
     # -- List of namespaces from which IngressRoute, IngressRouteTCP, IngressRouteUDP, and TraefikService are allowed to declare cross-provider references. Requires traefik v3.7.1+. Set `[""]` to reject all (v3.7.21+, v3.8.1+).
@@ -351,7 +355,7 @@ providers:
     # -- Load Kubernetes Ingress provider
     enabled: true
     # -- Allows to reference ExternalName services in Ingress
-    allowExternalNameServices: true
+    allowExternalNameServices: false
     # -- Allows to return 503 when there are no endpoints available
     allowEmptyServices: true
     # -- List of namespaces from which Ingresses or Services are allowed to declare Middlewares, TLSOptions, or ServersTransport references. Requires traefik v3.7.1+. Set `[""]` to reject all (v3.7.21+, v3.8.1+).
@@ -635,7 +639,7 @@ accessLog:
     # -- Set minDuration, to keep access logs when requests take longer than the specified duration
     minDuration: ""
   # -- Enables accessLogs for internal resources. Default: false.
-  addInternals: true
+  addInternals: false
   # -- Enables access log output alongside OTLP.
   dualOutput: false
   fields:
@@ -694,7 +698,7 @@ accessLog:
 
 metrics:
   # -- Enable metrics for internal resources. Default: false
-  addInternals: true
+  addInternals: false
 
   ## Prometheus is enabled by default.
   ## It can be disabled by setting "prometheus: null"
@@ -1000,10 +1004,9 @@ tcpServersTransport:
 # -- Additional arguments to be passed at Traefik's binary
 # See [CLI Reference](https://docs.traefik.io/reference/static-configuration/cli/)
 # Use curly braces to pass values: `helm install --set="additionalArguments={--providers.kubernetesingress.ingressclass=traefik-internal,--log.level=DEBUG}"`
-additionalArguments:
+additionalArguments: []
 #  - "--providers.kubernetesingress.ingressclass=traefik-internal"
-  - "--serversTransport.insecureSkipVerify=true"
-  - "--log.level=INFO"
+#  - "--log.level=DEBUG"
 
 # -- Additional Environment variables to be passed to Traefik's binary
 env: []
@@ -1076,9 +1079,7 @@ ports:
           priority: 10
     forwardedHeaders:
       # -- Trust forwarded headers information (X-Forwarded-*).
-      trustedIPs:
-        - "0.0.0.0/0"
-        - "::/0"
+      trustedIPs: []
       insecure: false
       # -- Disable appending RemoteAddr to X-Forwarded-For header.
       notAppendXForwardedFor: false
@@ -1179,9 +1180,7 @@ ports:
       advertisedPort: 4443  # @schema type:[integer, null]; minimum:0
     forwardedHeaders:
         # -- Trust forwarded headers information (X-Forwarded-*).
-      trustedIPs:
-        - "0.0.0.0/0"
-        - "::/0"
+      trustedIPs: []
       insecure: false
       # -- Disable appending RemoteAddr to X-Forwarded-For header.
       notAppendXForwardedFor: false
@@ -1390,34 +1389,24 @@ serviceAccount:  # @schema additionalProperties: false
 serviceAccountAnnotations: {}
 
 # -- [Resources](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/) for `traefik` container.
-# Measured steady-state across the 4 nodes is 65-100Mi, i.e. the old 64Mi
-# request was below actual usage on EVERY node. That matters for more than
-# accounting: kubelet ranks eviction victims by "usage exceeds request" FIRST,
-# so an under-requested pod is always in the most-evictable bucket. With soft
-# eviction now armed at memory.available<1Gi, that put ingress at the front of
-# the queue on any node under pressure.
+# A request below actual usage matters for more than accounting: kubelet ranks
+# eviction victims by "usage exceeds request" FIRST, so an under-requested pod
+# is always in the most-evictable bucket. With soft eviction armed at
+# memory.available<1Gi, that puts ingress at the front of the queue on any node
+# under pressure.
 #
 # No memory limit on purpose: this is the node's data path. A limit would let
 # the kernel OOM-kill the very component we are trying to keep alive, and the
 # node-level eviction thresholds are the intended backstop instead.
 resources:
   requests:
-    cpu: "50m"
-    memory: "128Mi"
+    cpu: "20m"
+    memory: "160Mi"
 
 # -- This example pod anti-affinity forces the scheduler to put traefik pods
 # on nodes where no other traefik pods are scheduled.
 # It should be used when hostNetwork: true to prevent port conflicts
-affinity:
-  podAntiAffinity:
-    requiredDuringSchedulingIgnoredDuringExecution:
-      - labelSelector:
-          matchExpressions:
-            - key: app.kubernetes.io/name
-              operator: In
-              values:
-                - traefik
-        topologyKey: kubernetes.io/hostname
+affinity: {}
 #  podAntiAffinity:
 #    requiredDuringSchedulingIgnoredDuringExecution:
 #      - labelSelector:
