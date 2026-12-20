@@ -20,12 +20,12 @@ spec:
     max:
       memory: 2Gi
     min:
-      cpu: 100m
+      cpu: 10m
       memory: 64Mi
     default:
       memory: 256Mi
     defaultRequest:
-      cpu: 100m
+      cpu: 10m
       memory: 64Mi
 ---
 apiVersion: v1
@@ -40,12 +40,12 @@ spec:
     max:
       memory: 512Mi
     min:
-      cpu: 100m
+      cpu: 10m
       memory: 64Mi
     default:
       memory: 256Mi
     defaultRequest:
-      cpu: 100m
+      cpu: 10m
       memory: 64Mi
 ---
 apiVersion: v1
@@ -60,10 +60,10 @@ spec:
     max:
       memory: 512Mi
     min:
-      cpu: 100m
+      cpu: 10m
       memory: 32Mi
     default:
       memory: 64Mi
     defaultRequest:
-      cpu: 100m
+      cpu: 10m
       memory: 32Mi

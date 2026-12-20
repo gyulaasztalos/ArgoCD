@@ -3,7 +3,7 @@
 # See README.md for details.
 additionalTrustedCAs: false
 
-antiAffinity: required
+antiAffinity: preferred
 topologyKey: kubernetes.io/hostname
 
 # Source: https://ranchermanager.docs.rancher.com/how-to-guides/advanced-user-guides/enable-api-audit-log
@@ -351,7 +351,8 @@ hostNetwork: false
 webhook:
   resources:
     requests:
-      memory: 144Mi
+      cpu: 10m
+      memory: 176Mi
 
 # helm values to use when installing the fleet chart.
 # helm values set here will override all other global values used when installing the fleet chart.
