@@ -56,6 +56,11 @@ kubectl get --raw "${PROM}/query?query=<urlencoded PromQL>"
   sub-charts, a cert controller replaced by cert-manager): reset to upstream.
 - Customizations equal to upstream's own default after the sync are no-ops: the analysis
   lists them under "Upstream now defaults to your value".
+- A setting can look like a no-op and still be why another one exists: Traefik's
+  required anti-affinity did nothing for a DaemonSet, but it was why the rollout had to
+  stop the old pod first. When one change touches both, check the rollout of the change
+  itself: running pods keep the old spec until replaced, so a surge pod can be blocked
+  by the very rule the change removes.
 - Duplicates and unused objects, including those in the app's pre-/post-install
   manifests: a hand-written Service, port or label that repeats what the chart already
   renders, or that nothing uses. Recommend removing them, never "harmless, leave it".
