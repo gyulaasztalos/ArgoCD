@@ -72,7 +72,7 @@ prometheusRules:
       for: 1m
       annotations:
         summary: Device has media errors
-        description: Device {{ $labels.device }} on instance {{ $labels.instance }} has media errors
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} has media errors
       labels:
         severity: critical
     smartCTLDeviceCriticalWarning:
@@ -82,7 +82,7 @@ prometheusRules:
       for: 1m
       annotations:
         summary: Device has critical controller warnings
-        description: Device {{ $labels.device }} on instance {{ $labels.instance }} has critical controller warnings
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} has critical controller warnings
       labels:
         severity: critical
     smartCTLDeviceAvailableSpareUnderThreshold:
@@ -92,7 +92,7 @@ prometheusRules:
       for: 1m
       annotations:
         summary: Device is under available spare threshold
-        description: Device {{ $labels.device }} on instance {{ $labels.instance }} is under available spare threshold
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} is under available spare threshold
       labels:
         severity: warning
     smartCTLDeviceStatus:
@@ -103,7 +103,7 @@ prometheusRules:
       for: 1m
       annotations:
         summary: Device has bad status
-        description: Device {{ $labels.device }} on instance {{ $labels.instance }} has bad status
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} has bad status
       labels:
         severity: critical
     smartCTLDInterfaceSlow:
@@ -113,7 +113,7 @@ prometheusRules:
       for: 1m
       annotations:
         summary: Device interface is slower than it should be
-        description: Device {{ $labels.device }} on instance {{ $labels.instance }} interface is slower than it should be
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} interface is slower than it should be
       labels:
         severity: warning
     smartCTLDDeviceTemperature:
@@ -123,7 +123,7 @@ prometheusRules:
       for: 10m
       annotations:
         summary: Device has temperature higher than 70°C
-        description: Device {{ $labels.device }} on instance {{ $labels.instance }} has temperature higher than 70°C
+        description: Device {{ $labels.device }} on {{ $labels.nodename }} has temperature higher than 70°C
       labels:
         severity: warning
     # SATA disks: sectors that can't be read right now
@@ -158,9 +158,9 @@ prometheusRules:
         severity: warning
 
 image:
-  repository: ghcr.io/home-operations/smartctl-exporter
+  repository: quay.io/prometheuscommunity/smartctl-exporter
   # Overrides the image tag whose default is the chart appVersion.
-  tag: "0.14.0"
+  # tag: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
 
@@ -179,7 +179,7 @@ serviceAccount:
   name: ""
 
 rbac:
-  create: true
+  create: false
   podSecurityPolicy: unrestricted-psp
 
 resources:
@@ -190,7 +190,7 @@ resources:
   limits:
     memory: 128Mi
   requests:
-    memory: 32Mi
+    memory: 20Mi
 
 hostNetwork: false
 
