@@ -7,3 +7,7 @@ sidecar:
   image:
     repository: vendor/sidecar
     tag: "2.0"
+service:
+  type: LoadBalancer
+  # loadBalancerClass: kube-vip.io/kube-vip-class
+  # loadBalancerClass: "metallb.universe.tf/metallb"

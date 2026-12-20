@@ -7,3 +7,6 @@ sidecar:
   image:
     repository: vendor/sidecar
     tag: "2.0"
+service:
+  type: LoadBalancer
+  loadBalancerClass: ""

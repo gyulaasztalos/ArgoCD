@@ -989,8 +989,13 @@ def comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, resul
         upstream_values = {json.dumps(flat.get(path), sort_keys=True) for flat in history if path in flat}
         if path[-1] in IMAGE_TAG_KEYS or json.dumps(owner_value, sort_keys=True) in upstream_values:
             lines[node.line] = indent + "# " + lines[node.line][node.indent:]
+            extra = []
         else:
+            # Every alternative the owner noted (`# loadBalancerClass: a`, `# ...: b`), in order.
             lines[node.line] = indent + owner_line
+            extra = [indent + mine_lines[number].strip() for number in hits[1:]
+                     if not (path[-1] in IMAGE_TAG_KEYS)]
+            lines[node.line + 1: node.line + 1] = extra
         commented.append((path, owner_line))
         for number in hits:
             consumed[number] = (parent, lines[node.line].strip())
