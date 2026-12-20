@@ -27,7 +27,7 @@ global:
   ##
   security:
     ## @param global.security.allowInsecureImages Allows skipping image verification
-    allowInsecureImages: true
+    allowInsecureImages: false
   redis:
     password: ""
   ## Compatibility adaptations for Kubernetes platforms
@@ -117,7 +117,7 @@ diagnosticMode:
 ## @param image.debug Enable image debug mode
 ##
 image:
-  registry: docker.io
+  registry: registry-1.docker.io
   # repository: bitnamilegacy/redis
   tag: latest
   digest: ""
@@ -144,7 +144,7 @@ image:
 ##
 # Standalone on purpose.
 #
-# This Redis holds ~29Mi of rebuildable state: ArgoCD cache, Authentik sessions
+# This Redis holds rebuildable state: ArgoCD cache, Authentik sessions
 # and the Paperless Celery queue. Every consumer connects to redis-master; the
 # replicas served no reads.
 #
@@ -152,13 +152,12 @@ image:
 # could not take over a failed master — they were a manual-recovery asset only,
 # duplicating protection the master's 3-replica Longhorn volume already gives.
 #
-# Sentinel would make them real, but costs 918Mi of memory requests across 3
-# nodes (the sentinel sidecar alone requests 128Mi, 2.5x Redis itself) and
+# Sentinel would make them real, but costs a sentinel sidecar on 3 nodes and
 # disables the redis-master/redis-replicas services, so ArgoCD, Authentik and
 # Celery would each need sentinel-aware reconfiguration. Not justifiable for a
 # rebuildable cache on a memory-constrained cluster.
 #
-# Standalone: 178Mi requests vs 534Mi, no replication traffic, and the
+# Standalone: no replication traffic, and the
 # redis-master service is still created so no consumer needs changing.
 # The single volume stays on 3-replica Longhorn — it is now the only copy.
 architecture: standalone
@@ -374,8 +373,8 @@ master:
   ##
   resources:
     requests:
-      cpu: 100m
-      memory: 50Mi
+      cpu: 25m
+      memory: 96Mi
     # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
     # so it throttles bursty work whose average sits far below the cap. The cpu
     # request in this block is what allocates CPU under contention (cpu.shares).
@@ -497,13 +496,7 @@ master:
   ## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
   ## NOTE: `master.podAffinityPreset`, `master.podAntiAffinityPreset`, and `master.nodeAffinityPreset` will be ignored when it's set
   ##
-  affinity:
-    podAntiAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        - labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: redis
-          topologyKey: kubernetes.io/hostname
+  affinity: {}
   ## @param master.nodeSelector Node labels for Redis(R) master pods assignment
   ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
   ##
@@ -739,7 +732,7 @@ master:
   ## @param master.pdb.maxUnavailable [object] Maximum number/percentage of pods that may be made unavailable. Defaults to `1` if both `master.pdb.minAvailable` and `master.pdb.maxUnavailable` are empty.
   ##
   pdb:
-    create: true
+    create: false
     minAvailable: ""
     maxUnavailable: ""
   ## @param master.extraPodSpec Optionally specify extra PodSpec for the Redis(R) master pod(s)
@@ -769,7 +762,7 @@ replica:
   kind: StatefulSet
   ## @param replica.replicaCount Number of Redis(R) replicas to deploy
   ##
-  replicaCount: 2
+  replicaCount: 3
   ## @param replica.revisionHistoryLimit The number of old history to retain to allow rollback
   ## NOTE: Explicitly setting this field to 0, will result in cleaning up all the history, breaking ability to rollback
   revisionHistoryLimit: 10
@@ -840,8 +833,8 @@ replica:
   startupProbe:
     enabled: true
     initialDelaySeconds: 10
-    periodSeconds: 20
-    timeoutSeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
     successThreshold: 1
     failureThreshold: 22
   ## @param replica.livenessProbe.enabled Enable livenessProbe on Redis(R) replicas nodes
@@ -855,7 +848,7 @@ replica:
     enabled: true
     initialDelaySeconds: 20
     periodSeconds: 5
-    timeoutSeconds: 10
+    timeoutSeconds: 5
     successThreshold: 1
     failureThreshold: 5
   ## @param replica.readinessProbe.enabled Enable readinessProbe on Redis(R) replicas nodes
@@ -869,7 +862,7 @@ replica:
     enabled: true
     initialDelaySeconds: 20
     periodSeconds: 5
-    timeoutSeconds: 10
+    timeoutSeconds: 1
     successThreshold: 1
     failureThreshold: 5
   ## @param replica.customStartupProbe Custom startupProbe that overrides the default one
@@ -897,15 +890,7 @@ replica:
   ##     cpu: 3
   ##     memory: 1024Mi
   ##
-  resources:
-    requests:
-      cpu: 100m
-      memory: 50Mi
-    # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
-    # so it throttles bursty work whose average sits far below the cap. The cpu
-    # request in this block is what allocates CPU under contention (cpu.shares).
-    limits:
-      memory: 768Mi
+  resources: {}
   ## @param replica.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
   ##
   fips:
@@ -1022,13 +1007,7 @@ replica:
   ## ref: https://kubernetes.io/docs/concepts/configuration/assign-pod-node/#affinity-and-anti-affinity
   ## NOTE: `replica.podAffinityPreset`, `replica.podAntiAffinityPreset`, and `replica.nodeAffinityPreset` will be ignored when it's set
   ##
-  affinity:
-    podAntiAffinity:
-      requiredDuringSchedulingIgnoredDuringExecution:
-        - labelSelector:
-            matchLabels:
-              app.kubernetes.io/name: redis
-          topologyKey: kubernetes.io/hostname
+  affinity: {}
   ## @param replica.nodeSelector Node labels for Redis(R) replicas pods assignment
   ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/
   ##
@@ -1067,17 +1046,10 @@ replica:
   lifecycleHooks: {}
   ## @param replica.extraVolumes Optionally specify extra list of additional volumes for the Redis(R) replicas pod(s)
   ##
-  extraVolumes:
-    - name: redis-acl-users
-      secret:
-        secretName: redis-secrets
+  extraVolumes: []
   ## @param replica.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Redis(R) replicas container(s)
   ##
-  extraVolumeMounts:
-    - name: redis-acl-users
-      subPath: users.acl
-      mountPath: /etc/redis/users.acl
-      readOnly: true
+  extraVolumeMounts: []
   ## @param replica.sidecars Add additional sidecar containers to the Redis(R) replicas pod(s)
   ## e.g:
   ## sidecars:
@@ -1128,18 +1100,14 @@ replica:
     ## If set to "-", storageClassName: "", which disables dynamic provisioning
     ## If undefined (the default) or set to null, no storageClassName spec is set, choosing the default provisioner
     ##
-    # INERT while architecture is standalone — no replicas are created, so this
-    # is never used. Kept (rather than reverted to the default) so that if
-    # replication is ever re-enabled, replicas land on a single Longhorn replica
-    # instead of triplicating data the master already holds three copies of.
-    storageClass: longhorn-1r
+    storageClass: ""
     ## @param replica.persistence.accessModes Persistent Volume access modes
     ##
     accessModes:
       - ReadWriteOnce
     ## @param replica.persistence.size Persistent Volume size
     ##
-    size: 3Gi
+    size: 8Gi
     ## @param replica.persistence.annotations Additional custom annotations for the PVC
     ##
     annotations: {}
@@ -1275,7 +1243,7 @@ replica:
   ##
   pdb:
     create: true
-    minAvailable: 1
+    minAvailable: ""
     maxUnavailable: ""
   ## @param replica.extraPodSpec Optionally specify extra PodSpec for the Redis(R) replicas pod(s)
   ##
@@ -1303,7 +1271,7 @@ sentinel:
   ## @param sentinel.image.debug Enable image debug mode
   ##
   image:
-    registry: docker.io
+    registry: registry-1.docker.io
     # repository: bitnamilegacy/redis-sentinel
     tag: latest
     digest: ""
@@ -1407,8 +1375,8 @@ sentinel:
   startupProbe:
     enabled: true
     initialDelaySeconds: 10
-    periodSeconds: 20
-    timeoutSeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
     successThreshold: 1
     failureThreshold: 22
   ## @param sentinel.livenessProbe.enabled Enable livenessProbe on Redis(R) Sentinel nodes
@@ -1421,8 +1389,8 @@ sentinel:
   livenessProbe:
     enabled: true
     initialDelaySeconds: 20
-    periodSeconds: 20
-    timeoutSeconds: 10
+    periodSeconds: 10
+    timeoutSeconds: 5
     successThreshold: 1
     failureThreshold: 6
   ## @param sentinel.readinessProbe.enabled Enable readinessProbe on Redis(R) Sentinel nodes
@@ -1436,7 +1404,7 @@ sentinel:
     enabled: true
     initialDelaySeconds: 20
     periodSeconds: 5
-    timeoutSeconds: 10
+    timeoutSeconds: 1
     successThreshold: 1
     failureThreshold: 6
   ## @param sentinel.customStartupProbe Custom startupProbe that overrides the default one
@@ -1911,7 +1879,7 @@ metrics:
   ## @param metrics.image.pullSecrets Redis(R) Exporter image pull secrets
   ##
   image:
-    registry: docker.io
+    registry: registry-1.docker.io
     # repository: bitnamilegacy/redis-exporter
     tag: latest
     digest: ""
@@ -2057,12 +2025,12 @@ metrics:
   # @param note above), which is how master/replica ended up uncapped — their
   # blocks are non-empty. So the fix is to state the block, not to edit a value.
   #
-  # Measured: 1m CPU, 13Mi. No cpu limit, for the same reason as everywhere else;
+  # No cpu limit, for the same reason as everywhere else;
   # the memory limit stays as the guard.
   resources:
     requests:
-      cpu: 50m
-      memory: 32Mi
+      cpu: 10m
+      memory: 24Mi
     limits:
       memory: 128Mi
   ## @param metrics.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
@@ -2323,7 +2291,7 @@ metrics:
           description: |
             Redis(R) instance {{ "{{ $labels.instance }}" }} has evicted {{ "{{ $value }}" }} keys in the last 5 minutes.
       - alert: RedisTooManyConnections
-        expr: (sum by (instance) (redis_connected_clients + 32)) > (sum by (instance) (process_max_fds{job="node"} * 0.8))
+        expr: redis_connected_clients > redis_config_maxclients * 0.8
         for: 2m
         labels:
           severity: warning
@@ -2354,14 +2322,6 @@ metrics:
         annotations:
           summary: "Redis slow log growing (instance {{ \"{{ $labels.instance }}\" }})"
           description: "Slow queries detected\nVALUE = {{ \"{{ $value }}\" }}\nLABELS: {{ \"{{ $labels }}\" }}"
-      - alert: RedisClusterDown
-        expr: redis_cluster_state{state!="ok"} == 1
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: "Redis cluster unhealthy (instance {{ \"{{ $labels.instance }}\" }})"
-          description: "Redis cluster state is not OK\nVALUE = {{ \"{{ $value }}\" }}\nLABELS: {{ \"{{ $labels }}\" }}"
 ## @section Init Container Parameters
 ##
 
@@ -2383,7 +2343,7 @@ volumePermissions:
   ## @param volumePermissions.image.pullSecrets OS Shell + Utility image pull secrets
   ##
   image:
-    registry: docker.io
+    registry: registry-1.docker.io
     # repository: bitnamilegacy/os-shell
     tag: latest
     digest: ""
@@ -2451,7 +2411,7 @@ kubectl:
   ## @param kubectl.image.pullSecrets Kubectl pull secrets
   ##
   image:
-    registry: docker.io
+    registry: registry-1.docker.io
     # repository: bitnamilegacy/kubectl
     tag: latest
     digest: ""
@@ -2526,7 +2486,7 @@ sysctl:
   ## @param sysctl.image.pullSecrets OS Shell + Utility image pull secrets
   ##
   image:
-    registry: docker.io
+    registry: registry-1.docker.io
     # repository: bitnamilegacy/os-shell
     tag: latest
     digest: ""
