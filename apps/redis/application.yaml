@@ -28,5 +28,8 @@ spec:
       path: apps/redis/post-install
   project: default
   syncPolicy:
+    automated:
+      selfHeal: true
+      prune: true
     syncOptions:
       - CreateNamespace=true
