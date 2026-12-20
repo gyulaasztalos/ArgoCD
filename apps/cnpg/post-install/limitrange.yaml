@@ -44,8 +44,8 @@ spec:
     max:
       memory: 512Mi
     min:
-      cpu: 50m
-      memory: 64Mi
+      cpu: 10m
+      memory: 32Mi
     default:
       memory: 256Mi
     defaultRequest:

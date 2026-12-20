@@ -161,7 +161,7 @@ podSecurityContext:
   # fsGroup: 2000
 
 # -- Priority indicates the importance of a Pod relative to other Pods.
-priorityClassName: ""
+priorityClassName: "system-cluster-critical"
 
 service:
   type: ClusterIP
@@ -176,16 +176,16 @@ service:
   # -- Sets the families that should be supported and the order in which they should be applied to ClusterIP as well. Can be IPv4 and/or IPv6.
   ipFamilies: ["IPv6", "IPv4"]
 
-resources: {}
+resources:
   # If you want to specify resources, uncomment the following
   # lines, adjust them as necessary, and remove the curly braces after 'resources:'.
   #
   # limits:
   #   cpu: 100m
   #   memory: 200Mi
-  # requests:
-  #   cpu: 100m
-  #   memory: 100Mi
+  requests:
+    cpu: 20m
+    memory: 96Mi
 
 scratchData:
   # -- EmptyDir options for the scratch-data volume.
@@ -245,9 +245,12 @@ podDisruptionBudget:
 monitoring:
 
   # -- Specifies whether the monitoring should be enabled. Requires Prometheus Operator CRDs.
-  podMonitorEnabled: false
+  podMonitorEnabled: true
   # -- Metrics relabel configurations to apply to samples before ingestion.
-  podMonitorMetricRelabelings: []
+  podMonitorMetricRelabelings:
+    - action: drop
+      sourceLabels: [__name__]
+      regex: '(controller_runtime_reconcile_time_seconds|controller_runtime_webhook_latency_seconds|workqueue_(work|queue)_duration_seconds)_bucket'
   # -- Relabel configurations to apply to samples before scraping.
   podMonitorRelabelings: []
   # -- Additional labels for the podMonitor
