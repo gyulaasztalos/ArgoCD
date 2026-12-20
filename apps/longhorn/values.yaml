@@ -43,8 +43,7 @@ networkPolicies:
   # -- Gates six NetworkPolicies restricting longhorn-system to internal traffic.
   # New in chart 1.12.1 and NOT gated behind `enabled` above, so the 1.12.1 bump
   # silently switched it on and blocked Prometheus from longhorn-manager:9500.
-  # Kept on deliberately; post-install/networkpolicy-monitoring.yaml re-admits
-  # Prometheus. Do not set this false without also removing that file.
+  # Kept on deliberately; `metricsScrapeSources` below re-admits Prometheus.
   restrictInternalTraffic: true
   # -- Distribution that determines the policy for allowing access for an ingress. (Options: "k3s", "rke2", "rke1")
   type: "k3s"
@@ -60,7 +59,13 @@ networkPolicies:
   # -- Additional TCP ports used by recovery backend mesh transport.
   recoveryBackendAdditionalIngressPorts: []
   # -- Sources permitted to scrape Longhorn Manager metrics on TCP/9500 when `restrictInternalTraffic` is enabled. Each entry is a NetworkPolicy peer. TCP/9500 also serves the Longhorn Manager REST API, so scope every entry as narrowly as the scraper allows, for example a `namespaceSelector` and a `podSelector` in one entry rather than a namespace on its own. When empty, only the Longhorn components already listed in the policy can reach Longhorn Manager.
-  metricsScrapeSources: []
+  metricsScrapeSources:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: monitoring
+      podSelector:
+        matchLabels:
+          app.kubernetes.io/name: prometheus
 image:
   longhorn:
     engine:
@@ -288,7 +293,7 @@ csi:
   # -- Replica count of the CSI Snapshotter. When unspecified, Longhorn uses the default value ("3").
   snapshotterReplicaCount: ~
   # -- Grant CSI controller sidecars cluster-wide get access to Kubernetes Secrets. Enabled by default for compatibility with existing Secret references. Disable only when Longhorn StorageClasses use no provisioner or controller-side Secret parameters and no existing PV requires controller-side Secret access. Encrypted volumes must retain their node-stage, node-publish, and node-expand Secret references.
-  allowControllerSecretAccess: true
+  allowControllerSecretAccess: false
   # -- Enable CSI VolumeGroupSnapshot support by turning on the CSIVolumeGroupSnapshot feature gate of the CSI Snapshotter. Requires the VolumeGroupSnapshot CRDs (groupsnapshot.storage.k8s.io) to be installed first; otherwise the CSI Snapshotter stops serving regular volume snapshots.
   volumeGroupSnapshotEnabled: false
 defaultSettings:
@@ -598,7 +603,7 @@ longhornManager:
       maxUnavailable: "100%"
 longhornGlobalManager:
   # -- Replica count for the global manager. One replica is the active leader; the others are warm standbys.
-  replicas: 3
+  replicas: 1
   # -- PriorityClass for the global manager.
   priorityClass: *defaultPriorityClassNameRef
   # -- Affinity for global manager pods. The default spreads replicas across nodes.
