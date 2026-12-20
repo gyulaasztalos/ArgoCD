@@ -1,8 +1,8 @@
 image:
   registry: docker.io
   repository: grafana/app
-  # tag: null
-  # digest: null
+  tag: null
+  digest: null
 reloader:
   image:
     repository: reloader
@@ -12,3 +12,9 @@ assetsImage:
   # tag: v2.16-b
 labels:
   tag: keep-me
+exporter:
+  image:
+    registry: docker.io
+    repository: vendor/exporter
+    tag: latest
+    digest: ""

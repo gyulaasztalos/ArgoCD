@@ -119,8 +119,8 @@ diagnosticMode:
 image:
   registry: docker.io
   # repository: bitnamilegacy/redis
-  # tag: latest
-  # digest: ""
+  tag: latest
+  digest: ""
   ## Specify a imagePullPolicy
   ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
   ##
@@ -1305,8 +1305,8 @@ sentinel:
   image:
     registry: docker.io
     # repository: bitnamilegacy/redis-sentinel
-    # tag: latest
-    # digest: ""
+    tag: latest
+    digest: ""
     ## Specify a imagePullPolicy
     ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
     ##
@@ -1913,8 +1913,8 @@ metrics:
   image:
     registry: docker.io
     # repository: bitnamilegacy/redis-exporter
-    # tag: latest
-    # digest: ""
+    tag: latest
+    digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
     ## Secrets must be manually created in the namespace.
@@ -2385,8 +2385,8 @@ volumePermissions:
   image:
     registry: docker.io
     # repository: bitnamilegacy/os-shell
-    # tag: latest
-    # digest: ""
+    tag: latest
+    digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
     ## Secrets must be manually created in the namespace.
@@ -2453,8 +2453,8 @@ kubectl:
   image:
     registry: docker.io
     # repository: bitnamilegacy/kubectl
-    # tag: latest
-    # digest: ""
+    tag: latest
+    digest: ""
     ## Specify a imagePullPolicy
     ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
     ##
@@ -2528,8 +2528,8 @@ sysctl:
   image:
     registry: docker.io
     # repository: bitnamilegacy/os-shell
-    # tag: latest
-    # digest: ""
+    tag: latest
+    digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
     ## Secrets must be manually created in the namespace.

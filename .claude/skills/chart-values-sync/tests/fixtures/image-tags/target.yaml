@@ -12,3 +12,9 @@ assetsImage:
   tag: v2.16-b
 labels:
   tag: keep-me
+exporter:
+  image:
+    registry: docker.io
+    repository: vendor/exporter
+    tag: latest
+    digest: ""

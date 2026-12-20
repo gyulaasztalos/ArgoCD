@@ -74,9 +74,12 @@ How it works, so its output can be trusted and its gaps known:
   owner's value is an old upstream default, the comment is upstream's current line; otherwise
   it is the owner's own line (`# repository: bitnamilegacy/redis` is an alternative they
   noted, not a stale default). The key was unset before, so the render cannot change.
-- **Image tags are left to the chart.** Every `tag:`/`digest:` in an image map that the owner
-  did not customize is commented out (`NOTE image tags left to the chart`), so Renovate never
-  bumps a copy. Render-neutral: an absent key takes the chart's default, the same value.
+- **Image versions are left to the chart.** Renovate bumps any version it finds next to an
+  image repository, which can move an image past what the chart supports. So every
+  `tag:`/`digest:` the owner did not customize that holds a version (a digit) or a digest is
+  commented out (`NOTE image versions left to the chart`). `latest`, `""` and `null` stay
+  as upstream has them: Renovate cannot bump them, and the diff to upstream stays minimal.
+  Render-neutral: an absent key takes the chart's default, the same value.
 - **New keys go where upstream shows them.** A key upstream only has as a commented example
   (`# hostname: rancher.my.org`) replaces that line. A new child keeps its place relative to
   the upstream comments that follow it in the owner's file.

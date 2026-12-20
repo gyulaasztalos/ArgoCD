@@ -53,7 +53,7 @@ image:
   # -- Umami container image
   repository: docker.io/umamisoftware/umami
   # -- Image tag
-  tag: "3.5.1"
+  # tag: "3.5.1"
   pullPolicy: IfNotPresent
 
 imagePullSecrets: []
@@ -497,7 +497,7 @@ initContainers:
     # -- Wait for the database socket before starting Umami
     enabled: true
     # -- Container image used to check database connectivity
-    image: docker.io/library/busybox:1.38
+    # image: docker.io/library/busybox:1.37
     # -- Image pull policy for the database wait container
     pullPolicy: IfNotPresent
 

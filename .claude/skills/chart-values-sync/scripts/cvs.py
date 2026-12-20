@@ -820,7 +820,7 @@ def merged_text(chart, values_text, result):
     lines, commented, consumed = comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, result, chart)
     lines, tags = comment_out_image_tags(lines, result)
     if tags:
-        notes.append(f"image tags left to the chart (commented out): {', '.join(fmt_path(path) for path in tags)}")
+        notes.append(f"image versions left to the chart (commented out): {', '.join(fmt_path(path) for path in tags)}")
     notes += [f"{fmt_path(path)}: commented out, as in your file ({text})" for path, text in commented]
     OWN_COMMENTS.difference_update(consumed)      # those `# key:` lines are handled above
     lines, unplaced, dropped = restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed)
@@ -997,18 +997,28 @@ def comment_out_owner_removals(lines, values_text, mine_lines, mine_nodes, resul
     return lines, commented, consumed
 
 
+def renovate_bumpable(value):
+    """True for a tag/digest value Renovate would bump: a version (has a digit) or a digest.
+    `latest`, `""` and `null` are left alone."""
+    text = str(value).split("#")[0].strip().strip("\"'")
+    return bool(text) and text not in ("null", "~") and bool(re.search(r"\d", text))
+
+
 def comment_out_image_tags(lines, result):
-    """The owner's convention: image tags are commented out so they follow the chart (and
-    Renovate never bumps a copy). Comment out every single-line `tag:`/`digest:` scalar the
-    owner did not customize, in an image map (named `image`/`*Image`, or holding `repository`,
-    `registry` or `image`). Render-neutral:
-    an absent key takes the chart's default, which is the same value."""
+    """Renovate bumps any version it finds next to an image repository, which can move an
+    image past what the chart supports. So an uncustomized `tag:`/`digest:` holding a version
+    is commented out and the image follows the chart's default. Only bumpable values: the
+    owner wants the diff to upstream minimal, and `latest`, `""` or `null` give Renovate
+    nothing to bump. Image maps are named `image`/`*Image` or hold `repository`, `registry`
+    or `image`. Render-neutral: an absent key takes the chart's default, the same value."""
     custom = {path for path, _value in result["rows"]["apply"]}
     nodes = index_nodes(lines)
     done = []
     for path, node in sorted(nodes.items(), key=lambda item: -item[1].line):
         if path[-1] not in IMAGE_TAG_KEYS or node.kind != "scalar" or node.line != node.end or path in custom:
             continue
+        if not renovate_bumpable(node.value):
+            continue            # latest, "", null: nothing for Renovate to bump, keep upstream's line
         parent = path[:-1]
         image_like = (parent and str(parent[-1]).lower().endswith("image")) or any(
             parent + (key,) in nodes for key in ("repository", "registry", "image"))

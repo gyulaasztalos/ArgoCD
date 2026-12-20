@@ -160,7 +160,7 @@ prometheusRules:
 image:
   repository: quay.io/prometheuscommunity/smartctl-exporter
   # Overrides the image tag whose default is the chart appVersion.
-  # tag: ""
+  tag: ""
   pullPolicy: IfNotPresent
   pullSecrets: []
 
