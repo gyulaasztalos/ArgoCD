@@ -65,7 +65,8 @@ kubectl get --raw "${PROM}/query?query=<urlencoded PromQL>"
 ## 6. Images
 
 - Don't override `image.tag`: Renovate bumps the chart and the tag follows its appVersion.
-  A pinned tag needs a reason (and a Renovate rule).
+  A pinned tag needs a reason (and a Renovate rule). To unpin, comment the key out
+  (`# tag: ""`, keeping upstream's default as the comment), don't set it to `""`.
 
 ## 7. Monitoring
 
