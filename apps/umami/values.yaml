@@ -130,7 +130,7 @@ database:
       # and Umami's own migrations handle the schema.
       enabled: false
       # -- PostgreSQL client image used by the init container.
-      image: docker.io/library/postgres:19.0-alpine
+      # image: docker.io/library/postgres:18.6-alpine
       # -- Administrative database user used only by the init container.
       adminUsername: postgres
       # -- Existing secret containing the administrative database password.
@@ -401,11 +401,11 @@ backup:
   # -- Prefix for backup archive filenames
   archivePrefix: umami
 
-  images:
+  # images:
     # -- Image used for PostgreSQL backup (must have pg_dump)
-    postgresql: docker.io/library/postgres:18.6-alpine
+    # postgresql: docker.io/library/postgres:18.6-alpine
     # -- Image used for S3 upload (MinIO client)
-    uploader: docker.io/helmforge/mc:1.0.0
+    # uploader: docker.io/helmforge/mc:1.0.0
 
   # -- Resources for backup containers
   resources: {}
@@ -513,9 +513,9 @@ extraManifests: []
 # =============================================================================
 
 postgresql:
-  image:
+  # image:
     # -- PostgreSQL image tag pinned to preserve the existing major during subchart upgrades.
-    tag: "18.6-trixie"
+    # tag: "18.6-trixie"
   # -- Deploy PostgreSQL as a subchart
   # Disabled: we use the shared CloudNativePG cluster (postgres-rw in the
   # databases namespace). The umami database itself is created by the CNPG
