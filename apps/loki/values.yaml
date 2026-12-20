@@ -85,7 +85,7 @@ loki:
     # -- Docker image repository
     repository: grafana/loki
     # -- Overrides the image tag whose default is the chart's appVersion
-    # tag: 3.6.11
+    tag: null
     # -- Overrides the image tag with an image digest
     digest: null
     # -- Docker image pull policy
@@ -666,7 +666,7 @@ test:
     # -- Docker image repository
     repository: grafana/loki-helm-test
     # -- Overrides the image tag whose default is the chart's appVersion
-    tag: "ewelch-distributed-helm-chart-17db5ee"
+    tag: "latest"
     # -- Overrides the image tag with an image digest
     digest: null
     # -- Docker image pull policy
@@ -708,7 +708,7 @@ lokiCanary:
   # -- Resource requests and limits for the canary
   resources:
     requests:
-      memory: 64Mi
+      memory: 40Mi
     limits:
       memory: 256Mi
   # -- DNS config for canary pods
@@ -952,7 +952,7 @@ singleBinary:
   # -- Resource requests and limits for the single binary
   resources:
     requests:
-      cpu: 200m
+      cpu: 50m
       memory: 384Mi
     # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
     # so it throttles bursty work whose average sits far below the cap. The cpu
@@ -1074,6 +1074,11 @@ chunksCache:
 #       {{ .name }}: {{ b64enc .password | quote }}
 #       {{- end }}
 
+sidecar:
+  rules:
+    # -- Whether or not to create a sidecar to ingest rule from specific ConfigMaps and/or Secrets.
+    enabled: false
+
 # -- Monitoring section determines which monitoring features to enable
 # Use the deprecated but still working monitoring section
 # until meta-monitoring becomes production-ready [2][5]
@@ -1137,8 +1142,7 @@ monitoring:
     # -- Additional annotations for the rules PrometheusRule resource
     annotations: {}
     # -- Additional labels for the rules PrometheusRule resource
-    labels:
-      prometheus.io/rule: "true"
+    labels: {}
     # -- Additional annotations for PrometheusRule alerts
     additionalRuleAnnotations: {}
     # e.g.:
@@ -1166,8 +1170,7 @@ monitoring:
     # -- ServiceMonitor annotations
     annotations: {}
     # -- Additional ServiceMonitor labels
-    labels:
-      prometheus.io/service-monitor: "true"
+    labels: {}
     # -- ServiceMonitor scrape interval
     # Default is 15s because included recording rules use a 1m rate, and scrape interval needs to be at
     # least 1/4 rate interval.
