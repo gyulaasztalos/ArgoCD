@@ -473,10 +473,16 @@ def node_text(lines, node, new_indent, with_comments=True):
 
 
 def trailing_example_comments(lines, node):
-    """Commented-out examples right below an empty inline value (`resources: {}` + `# requests:`)."""
+    """Commented-out examples right below an empty inline value (`resources: {}` + `# requests:`),
+    including commented list items written at the key's own indent (`args: []` + `#  - "--x"`)."""
     end = node.end
     scan = node.line + 1
-    while scan < len(lines) and lines[scan].strip().startswith("#") and indent_of(lines[scan]) > node.indent:
+    while scan < len(lines) and lines[scan].strip().startswith("#"):
+        line = lines[scan]
+        nested = indent_of(line) > node.indent
+        list_item = indent_of(line) == node.indent and re.match(r"^\s*#\s+- ", line)
+        if not (nested or list_item):
+            break
         end = scan
         scan += 1
     return end

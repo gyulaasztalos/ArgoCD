@@ -1,0 +1,7 @@
+# -- Additional arguments
+additionalArguments:
+#  - "--ingressclass=internal"
+  - "--insecure=true"
+  - "--log.level=INFO"
+
+env: []
