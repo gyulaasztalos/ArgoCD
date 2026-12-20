@@ -1,5 +1,5 @@
-# Default values for pihole.
-# This is a YAML-formatted file.
+# Default values for pihole
+# This is a YAML-formatted file
 # Declare variables to be passed into your templates.
 
 # -- The number of replicas
@@ -13,6 +13,9 @@ maxSurge: 1
 
 # -- The maximum number of Pods that can be unavailable during updating
 maxUnavailable: 1
+
+# -- The number of old ReplicaSets to retain to allow rollback
+revisionHistoryLimit: 10
 
 image:
   # -- the repostory to pull the image from
@@ -52,9 +55,10 @@ serviceDns:
 
   # -- A fixed `spec.loadBalancerIP` for the DNS Service
   loadBalancerIP: 10.10.50.31
+  # -- A fixed `spec.loadBalancerIP` for the IPv6 DNS Service
   loadBalancerIPv6: "fdbf:c39a:a943:50::31"
   # -- `spec.loadBalancerClass` for the DNS Service. Only used if type is LoadBalancer.
-  # loadBalancerClass: kube-vip.io/kube-vip-class  # Optional for kube-vip, but recommended for clarity  # -- A fixed `spec.loadBalancerIP` for the IPv6 DNS Service
+  # loadBalancerClass: kube-vip.io/kube-vip-class  # Optional for kube-vip, but recommended for clarity
   # loadBalancerClass: "metallb.universe.tf/metallb"
 
   # -- Annotations for the DNS service
@@ -174,7 +178,7 @@ probes:
   # -- probes.liveness -- Configure the healthcheck for the ingress controller
   liveness:
     # -- Generate a liveness probe
-    # 'type' defaults to httpGet, can be set to 'command' to use a command type liveness probe.
+    # 'type' defaults to command, can be set to 'httpGet' to use a HTTP GET type liveness probe.
     type: command
     command:
       - /bin/bash
@@ -187,11 +191,11 @@ probes:
     failureThreshold: 10
     # -- timeout in seconds
     timeoutSeconds: 10
-    port: http
-    scheme: HTTP
+    # port: http
+    # scheme: HTTP
   readiness:
     # -- Generate a readiness probe
-    # 'type' defaults to httpGet, can be set to 'command' to use a command type readiness probe.
+    # 'type' defaults to command, can be set to 'httpGet' to use a HTTP GET type readiness probe.
     type: command
     command:
       - /bin/bash
@@ -204,8 +208,8 @@ probes:
     failureThreshold: 10
     # -- timeout in seconds
     timeoutSeconds: 10
-    port: http
-    scheme: HTTP
+    # port: http
+    # scheme: HTTP
 
 # -- We usually recommend not to specify default resources and to leave this as a conscious
 # -- choice for the user. This also increases chances charts run on environments with little
@@ -292,7 +296,6 @@ admin:
 
 # -- extraEnvironmentVars is a list of extra enviroment variables to set for pihole to use. You can use either scalars or project cm, secrets or pod fields via valueFrom
 extraEnvVars:
-  TZ: "Europe/Budapest"
   DNSMASQ_USER: "root"
   WEBTHEME: default-dark
   REV_SERVER: "true"
@@ -303,7 +306,15 @@ extraEnvVars:
     true,10.10.0.0/16,10.10.50.1,local.asztalos.net
     true,fdbf:c39a:a943::/48,fdbf:c39a:a943:50::1,local.asztalos.net
     true,10.43.0.0/16,10.43.0.10,cluster.local
+  # issue 360
   FTLCONF_dns_listeningMode: 'SINGLE'
+  TZ: "Europe/Budapest"
+  # Project a variable
+  # SOME_VAR:
+  #   valueFrom:
+  #     configMapKeyRef:
+  #       key: some-var
+  #       name: my-config-map
   FTLCONF_dns_domain_name: "local.asztalos.net"
   FTLCONF_dns_dnssec: "true"
   FTLCONF_misc_dnsmasq_lines: |
@@ -314,13 +325,6 @@ extraEnvVars:
   FTLCONF_webserver_api_app_sudo: true
   FTLCONF_webserver_port: "80,[::]:80o"
   FTLCONF_MAXDBDAYS: "14"
-  # TZ: UTC
-  # Project a variable
-  # SOME_VAR:
-  #   valueFrom:
-  #     configMapKeyRef:
-  #       key: some-var
-  #       name: my-config-map
 
 # -- extraEnvVarsSecret is a list of secrets to load in as environment variables.
 extraEnvVarsSecret: {}
@@ -446,6 +450,10 @@ dnsmasq:
 # -- list of adlists to import during initial start of the container
 adlists: {}
   # If you want to provide blocklists, add them here.
+  # - https://hosts-file.net/grm.txt
+  # - https://reddestdream.github.io/Projects/MinimalHosts/etc/MinimalHostsBlocker/minimalhosts
+
+# -- list of whitelisted domains to import during initial start of the container
   # - https://raw.githubusercontent.com/PolishFiltersTeam/KADhosts/master/KADhosts.txt
   # - https://raw.githubusercontent.com/FadeMind/hosts.extras/master/add.Spam/hosts
   # - https://v.firebog.net/hosts/static/w3kbl.txt
@@ -488,8 +496,6 @@ adlists: {}
   # - https://v.firebog.net/hosts/Prigent-Malware.txt
   # - https://raw.githubusercontent.com/jarelllama/Scam-Blocklist/main/lists/wildcard_domains/scams.txt
   # - https://v.firebog.net/hosts/RPiList-Phishing.txt
-
-# -- list of whitelisted domains to import during initial start of the container
 whitelist: {}
   # If you want to provide whitelisted domains, add them here.
   # - clients4.google.com
@@ -616,6 +622,19 @@ podAnnotations:
 
 # -- any initContainers you might want to run before starting pihole
 extraInitContainers: []
+  # - name: copy-config
+  #   image: busybox
+  #   args:
+  #     - sh
+  #     - -c
+  #     - |
+  #       cp /etc/lighttpd-cm/external.conf /etc/lighttpd/
+  #       ls -l /etc/lighttpd/
+  #   volumeMounts:
+  #     - name: external-conf-cm
+  #       mountPath: /etc/lighttpd-cm/
+  #     - name: external-conf
+  #       mountPath: /etc/lighttpd/
 
 monitoring:
   # -- Preferably adding prometheus scrape annotations rather than enabling podMonitor.
@@ -630,7 +649,7 @@ monitoring:
     image:
       # -- the repository to use
       repository: ekofr/pihole-exporter
-      # tag: v1.2.0
+      # tag: v1.0.0
       pullPolicy: IfNotPresent
     resources:
       limits:
@@ -638,6 +657,8 @@ monitoring:
       requests:
       #  cpu: 100m
         memory: 32Mi
+      #  cpu: 100m
+      #  memory: 128Mi
 
 podDnsConfig:
   enabled: true
