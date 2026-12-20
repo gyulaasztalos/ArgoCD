@@ -12,6 +12,7 @@
 ## @param global.defaultStorageClass Global default StorageClass for Persistent Volume(s)
 ## @param global.storageClass DEPRECATED: use global.defaultStorageClass instead
 ## @param global.redis.password Global Redis(R) password (overrides `auth.password`)
+## @param global.defaultFips Default value for the FIPS configuration (allowed values: '', restricted, relaxed, off). Can be overridden by the 'fips' object
 ##
 global:
   imageRegistry: ""
@@ -38,6 +39,10 @@ global:
       ## @param global.compatibility.openshift.adaptSecurityContext Adapt the securityContext sections of the deployment to make them compatible with Openshift restricted-v2 SCC: remove runAsUser, runAsGroup and fsGroup and let the platform use their allowed default IDs. Possible values: auto (apply if the detected running cluster is Openshift), force (perform the adaptation always), disabled (do not perform adaptation)
       ##
       adaptSecurityContext: auto
+  ##  Configure FIPS mode: '', 'restricted', 'relaxed', 'off'
+  ##
+  defaultFips: restricted
+
 ## @section Common parameters
 ##
 
@@ -114,8 +119,8 @@ diagnosticMode:
 image:
   registry: docker.io
   # repository: bitnamilegacy/redis
-  tag: latest
-  digest: ""
+  # tag: latest
+  # digest: ""
   ## Specify a imagePullPolicy
   ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
   ##
@@ -175,6 +180,7 @@ auth:
   ## NOTE: When it's set, the previous `auth.password` parameter is ignored
   ##
   existingSecret: redis-secrets
+  ## @param auth.existingSecretPasswordKey Password key to be retrieved from existing secret
   ## NOTE: ignored unless `auth.existingSecret` parameter is set
   ##
   existingSecretPasswordKey: redis-password  ## @param auth.existingSecretPasswordKey Password key to be retrieved from existing secret
@@ -225,7 +231,7 @@ auth:
     ## @param auth.acl.userSecret Name of the Secret, containing user credentials for ACL users. Keys must match usernames.
     # If userSecret is created by SealedSecrets inside the cluster, the secret won't be available during template rendering in ArgoCD. The users.acl will have nopass parameters which is unusable.
     # We have to mount our own users.acl from a Secret created by SealedSecrets.
-   # userSecret: redis-acl-users
+    # userSecret: redis-acl-users
 ## @param commonConfiguration [string] Common configuration to be added into the ConfigMap
 ## ref: https://redis.io/topics/config
 ##
@@ -358,6 +364,14 @@ master:
   resourcesPreset: "nano"
   ## @param master.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
   ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 2
+  ##     memory: 512Mi
+  ##   limits:
+  ##     cpu: 3
+  ##     memory: 1024Mi
+  ##
   resources:
     requests:
       cpu: 100m
@@ -367,7 +381,10 @@ master:
     # request in this block is what allocates CPU under contention (cpu.shares).
     limits:
       memory: 768Mi
+  ## @param master.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
   ##
+  fips:
+    openssl: ""
   ## Configure Pods Security Context
   ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
   ## @param master.podSecurityContext.enabled Enabled Redis(R) master pods' Security Context
@@ -414,6 +431,9 @@ master:
   ## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
   ##
   schedulerName: ""
+  ## @param master.runtimeClassName Name of the runtime class to be used by master pod(s)
+  ##
+  runtimeClassName: ""
   ## @param master.updateStrategy.type Redis(R) master statefulset strategy type
   ## @skip master.updateStrategy.rollingUpdate
   ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#update-strategies
@@ -526,15 +546,13 @@ master:
     - name: redis-acl-users
       secret:
         secretName: redis-secrets
+  ## @param master.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Redis(R) master container(s)
+  ##
   extraVolumeMounts:
     - name: redis-acl-users
       subPath: users.acl
       mountPath: /etc/redis/users.acl
       readOnly: true
-
-  ## @param master.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Redis(R) master container(s)
-  ##
-  # extraVolumeMounts: []
   ## @param master.sidecars Add additional sidecar containers to the Redis(R) master pod(s)
   ## e.g:
   ## sidecars:
@@ -688,7 +706,7 @@ master:
     ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#virtual-ips-and-service-proxies
     ##
     sessionAffinity: None
-    ## @param master.service.sessionAffinityConfig Additional settings for the sessionAffinity
+    ## @param master.service.sessionAffinityConfig Additional settings for the sessionAffinity. Ignored if `master.service.sessionAffinity` is `None`
     ## sessionAffinityConfig:
     ##   clientIP:
     ##     timeoutSeconds: 300
@@ -871,6 +889,14 @@ replica:
   resourcesPreset: "nano"
   ## @param replica.resources Set container requests and limits for different resources like CPU or memory (essential for production workloads)
   ## Example:
+  ## resources:
+  ##   requests:
+  ##     cpu: 2
+  ##     memory: 512Mi
+  ##   limits:
+  ##     cpu: 3
+  ##     memory: 1024Mi
+  ##
   resources:
     requests:
       cpu: 100m
@@ -880,6 +906,10 @@ replica:
     # request in this block is what allocates CPU under contention (cpu.shares).
     limits:
       memory: 768Mi
+  ## @param replica.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ##
+  fips:
+    openssl: ""
   ## Configure Pods Security Context
   ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
   ## @param replica.podSecurityContext.enabled Enabled Redis(R) replicas pods' Security Context
@@ -922,6 +952,9 @@ replica:
   ## ref: https://kubernetes.io/docs/tasks/administer-cluster/configure-multiple-schedulers/
   ##
   schedulerName: ""
+  ## @param replica.runtimeClassName Name of the runtime class to be used by replica pod(s)
+  ##
+  runtimeClassName: ""
   ## @param replica.updateStrategy.type Redis(R) replicas statefulset strategy type
   ## @skip replica.updateStrategy.rollingUpdate
   ## ref: https://kubernetes.io/docs/concepts/workloads/controllers/statefulset/#update-strategies
@@ -1038,15 +1071,13 @@ replica:
     - name: redis-acl-users
       secret:
         secretName: redis-secrets
+  ## @param replica.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Redis(R) replicas container(s)
+  ##
   extraVolumeMounts:
     - name: redis-acl-users
       subPath: users.acl
       mountPath: /etc/redis/users.acl
       readOnly: true
-
-  ## @param replica.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Redis(R) replicas container(s)
-  ##
-  # extraVolumeMounts: []
   ## @param replica.sidecars Add additional sidecar containers to the Redis(R) replicas pod(s)
   ## e.g:
   ## sidecars:
@@ -1192,7 +1223,7 @@ replica:
     ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#virtual-ips-and-service-proxies
     ##
     sessionAffinity: None
-    ## @param replica.service.sessionAffinityConfig Additional settings for the sessionAffinity
+    ## @param replica.service.sessionAffinityConfig Additional settings for the sessionAffinity. Ignored if `replica.service.sessionAffinity` is `None`
     ## sessionAffinityConfig:
     ##   clientIP:
     ##     timeoutSeconds: 300
@@ -1274,8 +1305,8 @@ sentinel:
   image:
     registry: docker.io
     # repository: bitnamilegacy/redis-sentinel
-    tag: latest
-    digest: ""
+    # tag: latest
+    # digest: ""
     ## Specify a imagePullPolicy
     ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
     ##
@@ -1320,6 +1351,9 @@ sentinel:
   ## @param sentinel.parallelSyncs Number of replicas that can be reconfigured in parallel to use the new master after a failover
   ##
   parallelSyncs: 1
+  ## @param sentinel.replicaSyncCheck Wait for data full sync on replicas before marking them as ready (experimental)
+  ##
+  replicaSyncCheck: false
   ## @param sentinel.configuration Configuration for Redis(R) Sentinel nodes
   ## ref: https://redis.io/topics/sentinel
   ##
@@ -1391,7 +1425,7 @@ sentinel:
     timeoutSeconds: 10
     successThreshold: 1
     failureThreshold: 6
- ## @param sentinel.readinessProbe.enabled Enable readinessProbe on Redis(R) Sentinel nodes
+  ## @param sentinel.readinessProbe.enabled Enable readinessProbe on Redis(R) Sentinel nodes
   ## @param sentinel.readinessProbe.initialDelaySeconds Initial delay seconds for readinessProbe
   ## @param sentinel.readinessProbe.periodSeconds Period seconds for readinessProbe
   ## @param sentinel.readinessProbe.timeoutSeconds Timeout seconds for readinessProbe
@@ -1483,6 +1517,10 @@ sentinel:
   ##     memory: 1024Mi
   ##
   resources: {}
+  ## @param sentinel.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ##
+  fips:
+    openssl: ""
   ## Configure Container Security Context
   ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-pod
   ## @param sentinel.containerSecurityContext.enabled Enabled Redis(R) Sentinel containers' Security Context
@@ -1513,7 +1551,6 @@ sentinel:
   ## @param sentinel.extraVolumes Optionally specify extra list of additional volumes for the Redis(R) Sentinel
   ##
   extraVolumes: []
-
   ## @param sentinel.extraVolumeMounts Optionally specify extra list of additional volumeMounts for the Redis(R) Sentinel container(s)
   ##
   # extraVolumeMounts: []
@@ -1577,7 +1614,7 @@ sentinel:
     ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#virtual-ips-and-service-proxies
     ##
     sessionAffinity: None
-    ## @param sentinel.service.sessionAffinityConfig Additional settings for the sessionAffinity
+    ## @param sentinel.service.sessionAffinityConfig Additional settings for the sessionAffinity. Ignored if `sentinel.service.sessionAffinity` is `None`
     ## sessionAffinityConfig:
     ##   clientIP:
     ##     timeoutSeconds: 300
@@ -1653,7 +1690,7 @@ sentinel:
     ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#virtual-ips-and-service-proxies
     ##
     sessionAffinity: None
-    ## @param sentinel.masterService.sessionAffinityConfig Additional settings for the sessionAffinity
+    ## @param sentinel.masterService.sessionAffinityConfig Additional settings for the sessionAffinity. Ignored if `sentinel.masterService.sessionAffinity` is `None`
     ## sessionAffinityConfig:
     ##   clientIP:
     ##     timeoutSeconds: 300
@@ -1671,40 +1708,38 @@ sentinel:
     ##
     enabled: false
     service:
-        ## @param sentinel.externalAccess.service.loadBalancerIPAnnotaion Name of annotation to specify fixed IP for service in.
-        ##
-      loadBalancerIPAnnotaion: ""
-        ## @param sentinel.externalAccess.service.type Type for the services used to expose every Pod
-        ## At this moment only LoadBalancer is supported
-        ##
+      ## @param sentinel.externalAccess.service.type Type for the services used to expose every Pod
+      ## At this moment only LoadBalancer is supported
+      ##
       type: LoadBalancer
       ## @param sentinel.externalAccess.service.redisPort Port for the services used to expose redis-server
-        ##
+      ##
       redisPort: 6379
-
       ## @param sentinel.externalAccess.service.sentinelPort Port for the services used to expose redis-sentinel
-        ##
+      ##
       sentinelPort: 26379
-        ## @param sentinel.externalAccess.service.loadBalancerIP Array of load balancer IPs for each Redis(R) node. Length must be the same as sentinel.replicaCount
-        ##
-      loadBalancerIP: []
-        ## @param sentinel.externalAccess.service.loadBalancerClass Load Balancer class if service type is `LoadBalancer` (optional, cloud specific)
-        ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#type-loadbalancer
-        ##
+      ## @param sentinel.externalAccess.service.loadBalancerIPs Array of load balancer IPs for each Redis(R) node. Length must be the same as sentinel.replicaCount
+      ##
+      loadBalancerIPs: []
+      ## @param sentinel.externalAccess.service.loadBalancerClass Load Balancer class if service type is `LoadBalancer` (optional, cloud specific)
+      ## ref: https://kubernetes.io/docs/concepts/services-networking/service/#type-loadbalancer
+      ##
       loadBalancerClass: ""
-        ## @param sentinel.externalAccess.service.loadBalancerSourceRanges Service Load Balancer sources
-        ## ref: https://kubernetes.io/docs/tasks/access-application-cluster/configure-cloud-provider-firewall/#restrict-access-for-loadbalancer-service
-        ## e.g:
-        ## loadBalancerSourceRanges:
-        ##   - 10.10.10.0/24
-        ##
+      ## @param sentinel.externalAccess.service.loadBalancerSourceRanges Service Load Balancer sources
+      ## ref: https://kubernetes.io/docs/tasks/access-application-cluster/configure-cloud-provider-firewall/#restrict-access-for-loadbalancer-service
+      ## e.g:
+      ## loadBalancerSourceRanges:
+      ##   - 10.10.10.0/24
+      ##
       loadBalancerSourceRanges: []
-        ## @param sentinel.externalAccess.service.annotations Annotations to add to the services used to expose every Pod of the Redis(R) Cluster
-        ##
+      ## @param sentinel.externalAccess.service.annotations Annotations to add to the services used to expose every Pod of the Redis(R) Cluster
+      ##
       annotations: {}
+      ## @param sentinel.externalAccess.service.loadBalancerIPAnnotation Name of annotation to specify fixed IP for the LoadBalancer service
+      ##
+      loadBalancerIPAnnotation: ""
 
 ## @section Other Parameters
-##
 
 ## @param serviceBindings.enabled Create secret for service binding (Experimental)
 ## Ref: https://servicebinding.io/service-provider/
@@ -1761,11 +1796,15 @@ networkPolicy:
   ##                   - frontend
   ##
   extraEgress: []
+  ## @param networkPolicy.addExternalClientAccess Allow access from pods with client label set to "true". Ignored if `networkPolicy.allowExternal` is true.
   ## @param networkPolicy.ingressNSMatchLabels Labels to match to allow traffic from other namespaces
   ## @param networkPolicy.ingressNSPodMatchLabels Pod labels to match to allow traffic from other namespaces
+  ## @param networkPolicy.ingressReleaseMatchLabels [object] Labels to match pods in the same release to allow traffic from. Ignored if `networkPolicy.allowExternal` is true.
   ##
+  addExternalClientAccess: true
   ingressNSMatchLabels: {}
   ingressNSPodMatchLabels: {}
+  ingressReleaseMatchLabels: {}
   metrics:
     ## @param networkPolicy.metrics.allowExternal Don't require client label for connections for metrics endpoint
     ## When set to false, only pods with the correct client label will have network access to the metrics port
@@ -1874,8 +1913,8 @@ metrics:
   image:
     registry: docker.io
     # repository: bitnamilegacy/redis-exporter
-    tag: latest
-    digest: ""
+    # tag: latest
+    # digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
     ## Secrets must be manually created in the namespace.
@@ -2026,6 +2065,12 @@ metrics:
       memory: 32Mi
     limits:
       memory: 128Mi
+  ## @param metrics.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ## @param metrics.fips.golang Configure Golang FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ##
+  fips:
+    openssl: ""
+    golang: restricted
   ## @param metrics.podLabels Extra labels for Redis(R) exporter pods
   ## ref: https://kubernetes.io/docs/concepts/overview/working-with-objects/labels/
   ##
@@ -2091,6 +2136,9 @@ metrics:
     ## @param metrics.serviceMonitor.namespace The namespace in which the ServiceMonitor will be created
     ##
     namespace: ""
+    ## @param metrics.serviceMonitor.tlsConfig [object] TLS configuration used for scrape endpoints used by Prometheus
+    ##
+    tlsConfig: {}
     ## @param metrics.serviceMonitor.interval The interval at which metrics should be scraped
     ##
     interval: 30s
@@ -2148,6 +2196,9 @@ metrics:
     ## @param metrics.podMonitor.namespace The namespace in which the PodMonitor will be created
     ##
     namespace: ""
+    ## @param metrics.podMonitor.tlsConfig [object] TLS configuration used for scrape endpoints used by Prometheus
+    ##
+    tlsConfig: {}
     ## @param metrics.podMonitor.interval The interval at which metrics should be scraped
     ##
     interval: 30s
@@ -2206,6 +2257,39 @@ metrics:
     additionalLabels: {}
     ## @param metrics.prometheusRule.rules Custom Prometheus rules
     ## e.g:
+    ## rules:
+    ##   - alert: RedisDown
+    ##     expr: redis_up{service="{{ template "common.names.fullname" . }}-metrics"} == 0
+    ##     for: 2m
+    ##     labels:
+    ##       severity: error
+    ##     annotations:
+    ##       summary: Redis(R) instance {{ "{{ $labels.instance }}" }} down
+    ##       description: Redis(R) instance {{ "{{ $labels.instance }}" }} is down
+    ##    - alert: RedisMemoryHigh
+    ##      expr: >
+    ##        redis_memory_used_bytes{service="{{ template "common.names.fullname" . }}-metrics"} * 100
+    ##        /
+    ##        redis_memory_max_bytes{service="{{ template "common.names.fullname" . }}-metrics"}
+    ##        > 90
+    ##      for: 2m
+    ##      labels:
+    ##        severity: error
+    ##      annotations:
+    ##        summary: Redis(R) instance {{ "{{ $labels.instance }}" }} is using too much memory
+    ##        description: |
+    ##          Redis(R) instance {{ "{{ $labels.instance }}" }} is using {{ "{{ $value }}" }}% of its available memory.
+    ##    - alert: RedisKeyEviction
+    ##      expr: |
+    ##        increase(redis_evicted_keys_total{service="{{ template "common.names.fullname" . }}-metrics"}[5m]) > 0
+    ##      for: 1s
+    ##      labels:
+    ##        severity: error
+    ##      annotations:
+    ##        summary: Redis(R) instance {{ "{{ $labels.instance }}" }} has evicted keys
+    ##        description: |
+    ##          Redis(R) instance {{ "{{ $labels.instance }}" }} has evicted {{ "{{ $value }}" }} keys in the last 5 minutes.
+    ##
     rules:
       - alert: RedisDown
         expr: redis_up{service="{{ template "common.names.fullname" . }}-metrics"} == 0
@@ -2278,8 +2362,6 @@ metrics:
         annotations:
           summary: "Redis cluster unhealthy (instance {{ \"{{ $labels.instance }}\" }})"
           description: "Redis cluster state is not OK\nVALUE = {{ \"{{ $value }}\" }}\nLABELS: {{ \"{{ $labels }}\" }}"
-
-    ##
 ## @section Init Container Parameters
 ##
 
@@ -2303,8 +2385,8 @@ volumePermissions:
   image:
     registry: docker.io
     # repository: bitnamilegacy/os-shell
-    tag: latest
-    digest: ""
+    # tag: latest
+    # digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
     ## Secrets must be manually created in the namespace.
@@ -2331,6 +2413,10 @@ volumePermissions:
   ##     memory: 1024Mi
   ##
   resources: {}
+  ## @param volumePermissions.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ##
+  fips:
+    openssl: ""
   ## Init container Container Security Context
   ## ref: https://kubernetes.io/docs/tasks/configure-pod-container/security-context/#set-the-security-context-for-a-container
   ## @param volumePermissions.containerSecurityContext.seLinuxOptions [object,nullable] Set SELinux options in container
@@ -2367,8 +2453,8 @@ kubectl:
   image:
     registry: docker.io
     # repository: bitnamilegacy/kubectl
-    tag: latest
-    digest: ""
+    # tag: latest
+    # digest: ""
     ## Specify a imagePullPolicy
     ## ref: https://kubernetes.io/docs/concepts/containers/images/#pre-pulled-images
     ##
@@ -2416,6 +2502,12 @@ kubectl:
   resources:
     limits: {}
     requests: {}
+  ## @param kubectl.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ## @param kubectl.fips.golang Configure Golang FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ##
+  fips:
+    openssl: ""
+    golang: relaxed
 
 ## init-sysctl container parameters
 ## used to perform sysctl operation to modify Kernel settings (needed sometimes to avoid warnings)
@@ -2436,8 +2528,8 @@ sysctl:
   image:
     registry: docker.io
     # repository: bitnamilegacy/os-shell
-    tag: latest
-    digest: ""
+    # tag: latest
+    # digest: ""
     pullPolicy: IfNotPresent
     ## Optionally specify an array of imagePullSecrets.
     ## Secrets must be manually created in the namespace.
@@ -2470,6 +2562,10 @@ sysctl:
   ##     memory: 1024Mi
   ##
   resources: {}
+  ## @param sysctl.fips.openssl Configure OpenSSL FIPS mode: '', 'restricted', 'relaxed', 'off'. If empty (""), 'global.defaultFips' would be used
+  ##
+  fips:
+    openssl: ""
 ## @section useExternalDNS Parameters
 ##
 ## @param useExternalDNS.enabled Enable various syntax that would enable external-dns to work.  Note this requires a working installation of `external-dns` to be usable.
