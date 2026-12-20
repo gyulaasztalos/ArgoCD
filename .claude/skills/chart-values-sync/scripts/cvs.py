@@ -1061,6 +1061,50 @@ def values_source(chart, ref):
     return read(os.path.join(REPO_ROOT, chart.values_path))
 
 
+def doc_comment(lines, node):
+    """Upstream's comment lines directly above a key, joined, without the `#` markers and
+    the helm-docs `+docs` / `@schema` noise."""
+    out = []
+    scan = node.line - 1
+    while scan >= 0 and lines[scan].strip().startswith("#"):
+        text = lines[scan].strip().lstrip("#").strip()
+        if text and not text.startswith(("+docs", "@schema", "@param", "@section")):
+            out.insert(0, re.sub(r"^--\s*", "", text))
+        scan -= 1
+    return " ".join(out)
+
+
+def cmd_new_keys(args):
+    """Keys upstream added between the base version and the target, with their doc text,
+    for the review's screen of features worth turning on."""
+    for chart in pick_chart(args.app, args.chart):
+        values_text = values_source(chart, args.values_ref)
+        result = analyze_chart(chart, values_text, args.target or chart.version)
+        added = [path for path, old, _new in result["default_changes"] if old == "<absent>"]
+        lines = upstream_values_text(chart, result["target"]).splitlines()
+        nodes = index_nodes(lines)
+        target = upstream_flat(chart, result["target"])
+        print(f"## {chart.name}: {len(added)} keys new in {result['target']} since {result['base']}")
+        shown = set()
+        for path in sorted(added, key=fmt_path):
+            # Report a whole new map once, at its topmost new ancestor.
+            top = path
+            for depth in range(1, len(path)):
+                if path[:depth] in nodes and all(other[:depth] != path[:depth] or other in added
+                                                  for other in target if other[:depth] == path[:depth]):
+                    top = path[:depth]
+                    break
+            if top in shown:
+                continue
+            shown.add(top)
+            node = nodes.get(top)
+            value = target.get(top, "{...}") if top == path else "{...}"
+            text = doc_comment(lines, node) if node else ""
+            print(f"  {fmt_path(top)} = {short(value, 50)}")
+            if text:
+                print(f"      {text[:220]}")
+
+
 def cmd_analyze(args):
     for chart in pick_chart(args.app, args.chart):
         result = analyze_chart(chart, values_source(chart, args.values_ref), args.target or chart.version)
@@ -1155,6 +1199,9 @@ def main():
         item.add_argument("--values-ref", help="read the values file from this git ref instead of the working tree")
         if name == "merge":
             item.add_argument("--write", action="store_true", help="overwrite the values file in the repo")
+    item = common("new-keys", cmd_new_keys, "keys upstream added since the base, with their docs")
+    item.add_argument("--target", help="chart version to compare (default: the pinned one)")
+    item.add_argument("--values-ref", help="the pre-sync values file (e.g. <sync commit>^), which sets the base")
     item = common("verify", cmd_verify, "check the working-tree file against git")
     item.add_argument("--old-ref", default="HEAD")
     item.add_argument("--target")

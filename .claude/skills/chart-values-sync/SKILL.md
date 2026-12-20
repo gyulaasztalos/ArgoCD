@@ -126,7 +126,9 @@ When a Renovate PR bumps a chart major (or the owner asks what to check before m
 ### 2. Review (after the owner committed the sync)
 
 Go through every customization with `references/review-checklist.md`, using live data
-(rendered manifests, Prometheus usage, cluster state) rather than opinion. Present the
+(rendered manifests, Prometheus usage, cluster state) rather than opinion. Then screen the
+keys upstream added since the base (`analyze` counts them; `new-keys <app> --values-ref <sync commit>^`
+lists them with their doc comments) for features worth turning on here (checklist section 13). Present the
 findings in a table: setting → finding → evidence → recommendation, most important first,
 plus what you checked and would leave as is. Ask which to fix. Edit only those, re-run
 `verify` (expect exactly the intended render changes) and hand back with a commit message.

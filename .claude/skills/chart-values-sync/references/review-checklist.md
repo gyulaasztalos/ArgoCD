@@ -114,6 +114,15 @@ kubectl get --raw "${PROM}/query?query=<urlencoded PromQL>"
 - `helm template` NOTES or deprecation warnings for keys in use; keys the chart has
   renamed (the analysis' "removed" list against the target values).
 
+## 13. New upstream keys
+
+Every review also screens the keys upstream added since the base version (`cvs.py new-keys`),
+not only the owner's customizations. Most are defaults that change nothing; look for the
+ones that would fix a finding of this review, close a gap seen live (security, probes,
+monitoring, resources) or replace a workaround (a hand-written manifest, a kustomize patch,
+an `extraArgs` flag). Propose them as findings like any other, with the evidence; skip
+features for setups the homelab doesn't have (cloud providers, HA modes it won't run).
+
 ## Report shape
 
 | # | Setting | Finding | Evidence | Recommendation |
