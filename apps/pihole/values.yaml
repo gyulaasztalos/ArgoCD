@@ -21,7 +21,7 @@ image:
   # -- the repostory to pull the image from
   repository: "pihole/pihole"
   # -- the docker tag, if left empty it will get it from the chart's appVersion
-  tag: "2026.11.0"
+  tag: ""
   # -- the pull policy
   pullPolicy: IfNotPresent
 
@@ -215,20 +215,19 @@ probes:
 # -- choice for the user. This also increases chances charts run on environments with little
 # -- resources, such as Minikube. If you do want to specify resources, uncomment the following
 # -- lines, adjust them as necessary, and remove the curly braces after 'resources:'.
-# Measured 191Mi against a 96Mi request -- 2x over, which places it in the
-# group kubelet evicts FIRST under memory pressure. Pi-hole is the cluster's
-# only DNS resolver for the LAN, so an eviction takes name resolution down for
-# every client, not just the cluster. 256Mi covers the measured working set
-# (FTL's query database grows with retention) with headroom.
+# A request below the working set places Pi-hole in the group kubelet evicts
+# FIRST under memory pressure. Pi-hole is the cluster's only DNS resolver for
+# the LAN, so an eviction takes name resolution down for every client, not just
+# the cluster.
 #
-# The 512Mi limit is a guard against an FTL leak rather than a target; there is
-# no LimitRange in this namespace, so without it the container is unbounded.
+# The limit is a guard against an FTL leak rather than a target; there is no
+# LimitRange in this namespace, so without it the container is unbounded.
 resources:
   limits:
-    memory: 512Mi
+    memory: 768Mi
   requests:
     cpu: 50m
-    memory: 256Mi
+    memory: 448Mi
 
 # -- `spec.PersitentVolumeClaim` configuration
 persistentVolumeClaim:
@@ -297,11 +296,6 @@ admin:
 # -- extraEnvironmentVars is a list of extra enviroment variables to set for pihole to use. You can use either scalars or project cm, secrets or pod fields via valueFrom
 extraEnvVars:
   DNSMASQ_USER: "root"
-  WEBTHEME: default-dark
-  REV_SERVER: "true"
-  REV_SERVER_DOMAIN: local.asztalos.net
-  REV_SERVER_TARGET: 10.10.50.1
-  REV_SERVER_CIDR: 10.10.0.0/16
   FTLCONF_dns_revServers: |
     true,10.10.0.0/16,10.10.50.1,local.asztalos.net
     true,fdbf:c39a:a943::/48,fdbf:c39a:a943:50::1,local.asztalos.net
@@ -324,7 +318,7 @@ extraEnvVars:
   FTLCONF_resolver_networkNames: "false"
   FTLCONF_webserver_api_app_sudo: true
   FTLCONF_webserver_port: "80,[::]:80o"
-  FTLCONF_MAXDBDAYS: "14"
+  FTLCONF_database_maxDBdays: "14"
 
 # -- extraEnvVarsSecret is a list of secrets to load in as environment variables.
 extraEnvVarsSecret: {}
@@ -339,7 +333,7 @@ DNS2: ""
 
 antiaff:
   # -- set to true to enable antiaffinity (example: 2 pihole DNS in the same cluster)
-  enabled: true
+  enabled: false
   # -- Here you can set the pihole release (you set in `helm install <releasename> ...`)
   # you want to avoid
   avoidRelease: pihole1
@@ -382,7 +376,7 @@ doh:
       # -- defines the failure threshold for the liveness probe
       failureThreshold: 10
       # -- defines the timeout in secondes for the liveness probe
-      timeoutSeconds: 10
+      timeoutSeconds: 5
     readiness:
       # -- set to true to enable readiness probe
       enabled: true
@@ -399,7 +393,7 @@ doh:
       # -- defines the failure threshold for the readiness probe
       failureThreshold: 10
       # -- defines the timeout in secondes for the readiness probe
-      timeoutSeconds: 10
+      timeoutSeconds: 5
   monitoring:
     podMonitor:
       enabled: false
@@ -536,11 +530,7 @@ hostNetwork: "false"
 privileged: "false"
 
 # linux capabilities container should run with
-capabilities:
-  add:
-  # - NET_ADMIN
-    - CAP_SYS_TIME
-    - CAP_SYS_NICE
+capabilities: {}
 
 customVolumes:
   # -- set this to true to enable custom volumes
@@ -615,10 +605,10 @@ deploymentAnnotations: {}
   # reloader.stakater.com/auto: "true"
 
 # -- Additional annotations for pods
-podAnnotations:
+podAnnotations: {}
   # Example below allows Prometheus to scape on metric port (requires pihole-exporter sidecar enabled)
-  prometheus.io/port: '9617'
-  prometheus.io/scrape: 'true'
+  # prometheus.io/port: '9617'
+  # prometheus.io/scrape: 'true'
 
 # -- any initContainers you might want to run before starting pihole
 extraInitContainers: []
@@ -640,7 +630,7 @@ monitoring:
   # -- Preferably adding prometheus scrape annotations rather than enabling podMonitor.
   podMonitor:
     # -- set this to true to enable podMonitor
-    enabled: false
+    enabled: true
   # -- Sidecar configuration
   sidecar:
     # -- set this to true to enable podMonitor as sidecar
@@ -649,14 +639,14 @@ monitoring:
     image:
       # -- the repository to use
       repository: ekofr/pihole-exporter
-      # tag: v1.0.0
+      tag: v1.4.0
       pullPolicy: IfNotPresent
     resources:
       limits:
         memory: 128Mi
       requests:
-      #  cpu: 100m
-        memory: 32Mi
+        cpu: 10m
+        memory: 24Mi
       #  cpu: 100m
       #  memory: 128Mi
 
@@ -678,6 +668,6 @@ podDisruptionBudget:
   # -- set to true to enable creating the PDB
   enabled: false
   # -- minimum number of pods Kubernetes should try to have running at all times
-  minAvailable: ""
+  minAvailable: 1
   # -- maximum number of pods Kubernetes will allow to be unavailable. Cannot set both `minAvailable` and `maxAvailable`
-  maxUnavailable: 1
+  # maxUnavailable: 1
