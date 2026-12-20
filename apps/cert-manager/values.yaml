@@ -176,11 +176,7 @@ replicaCount: 1
 #    rollingUpdate:
 #      maxSurge: 0
 #      maxUnavailable: 1
-strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 1
+strategy: {}
 
 podDisruptionBudget:
   # Enable or disable the PodDisruptionBudget resource.
@@ -189,7 +185,7 @@ podDisruptionBudget:
   # For example, the PodDisruptionBudget will block `kubectl drain`
   # if it is used on the Node where the only remaining cert-manager
   # Pod is currently running.
-  enabled: true
+  enabled: false
 
   # This configures the minimum available pods for disruptions. It can either be set to
   # an integer (e.g., 1) or a percentage value (e.g., 25%).
@@ -203,7 +199,7 @@ podDisruptionBudget:
   # it cannot be used if `minAvailable` is set.
   # +docs:property
   # +docs:type=unknown
-  maxUnavailable: 1
+  # maxUnavailable: 1
 
   # This configures how to act with unhealthy pods during eviction
   # Note that this requires Kubernetes 1.31 or `PDBUnhealthyPodEvictionPolicy` feature gate enabled for
@@ -465,7 +461,8 @@ extraEnv: []
 # For more information, see [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
 resources:
   requests:
-    memory: 32Mi
+    cpu: 10m
+    memory: 72Mi
   limits:
     memory: 256Mi
 
@@ -645,16 +642,7 @@ ingressShim: {}
 #            operator: In
 #            values:
 #            - master
-affinity:
-  podAntiAffinity:
-    requiredDuringSchedulingIgnoredDuringExecution:
-      - labelSelector:
-          matchExpressions:
-            - key: app.kubernetes.io/name
-              operator: In
-              values:
-                - cert-manager
-        topologyKey: kubernetes.io/hostname
+affinity: {}
 
 # A Kubernetes Runtime Class to apply to ACME HTTP01 solver pods, if required. For more information, see [Runtime Class](https://kubernetes.io/docs/concepts/containers/).
 #
@@ -888,11 +876,7 @@ webhook:
   #    rollingUpdate:
   #      maxSurge: 0
   #      maxUnavailable: 1
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 1
+  strategy: {}
 
   # Pod Security Context to be set on the webhook component Pod.
   # For more information, see [Configure a Security Context for a Pod or Container](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/).
@@ -919,7 +903,7 @@ webhook:
     # For example, the PodDisruptionBudget will block `kubectl drain`
     # if it is used on the Node where the only remaining cert-manager
     # Pod is currently running.
-    enabled: true
+    enabled: false
 
     # This property configures the minimum available pods for disruptions. Can either be set to
     # an integer (e.g., 1) or a percentage value (e.g., 25%).
@@ -933,7 +917,7 @@ webhook:
     # It cannot be used if `minAvailable` is set.
     # +docs:property
     # +docs:type=unknown
-    maxUnavailable: 1
+    # maxUnavailable: 1
 
     # This configures how to act with unhealthy pods during eviction
     # Note that this requires Kubernetes 1.31 or `PDBUnhealthyPodEvictionPolicy` feature gate enabled for
@@ -1012,7 +996,8 @@ webhook:
   # For more information, see [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
   resources:
     requests:
-      memory: 32Mi
+      cpu: 10m
+      memory: 48Mi
 
   # Liveness probe values.
   # For more information, see [Container probes](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#container-probes).
@@ -1302,11 +1287,7 @@ cainjector:
   #    rollingUpdate:
   #      maxSurge: 0
   #      maxUnavailable: 1
-  strategy:
-    type: RollingUpdate
-    rollingUpdate:
-      maxSurge: 1
-      maxUnavailable: 1
+  strategy: {}
 
   # Pod Security Context to be set on the cainjector component Pod
   # For more information, see [Configure a Security Context for a Pod or Container](https://kubernetes.io/docs/tasks/configure-pod-container/security-context/).
@@ -1431,7 +1412,8 @@ cainjector:
   # For more information, see [Resource Management for Pods and Containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/).
   resources:
     requests:
-      memory: 96Mi
+      cpu: 10m
+      memory: 104Mi
     limits:
       memory: 256Mi
 
