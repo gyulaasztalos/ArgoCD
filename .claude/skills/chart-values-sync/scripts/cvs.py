@@ -794,7 +794,7 @@ def print_analysis(chart, result):
     print()
 
 
-def merged_text(chart, values_text, result):
+def merged_text(chart, values_text, result, trimmed=False):
     target_text = upstream_values_text(chart, result["target"])
     lines = target_text.splitlines()
     if lines and lines[0].strip() == "---" and not values_text.lstrip().startswith("---"):
@@ -824,6 +824,10 @@ def merged_text(chart, values_text, result):
     notes += [f"{fmt_path(path)}: commented out, as in your file ({text})" for path, text in commented]
     OWN_COMMENTS.difference_update(consumed)      # those `# key:` lines are handled above
     lines, unplaced, dropped = restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed)
+    if trimmed:
+        lines, removed = trim_to_owner(lines, values_text, chart, result)
+        notes.append(f"trimmed to your sections: {len(removed)} upstream blocks left out "
+                     f"({', '.join(fmt_path(path) for path in removed[:8])}{', …' if len(removed) > 8 else ''})")
     notes += [f"own comment not re-placed (L{first + 1}-{last + 1}, {where}): {text}" for first, last, where, text in unplaced]
     notes += [f"dropped L{number + 1}: {text} (a commented copy of a key you set for real)" for number, text in dropped]
     OWN_COMMENTS.clear()
@@ -847,6 +851,56 @@ def node_ending_at(nodes, number):
         if node.end == number and (best is None or len(node.path) > len(best.path)):
             best = node
     return best
+
+
+def trim_to_owner(lines, values_text, chart, result):
+    """For an owner who keeps only part of a chart's values (loki: only what single-binary mode
+    uses). Leave out of the merged file every block upstream had in the base version that the
+    owner's file doesn't have, at any depth, and new upstream keys under a section the owner
+    trimmed (one where the owner keeps under half of the base's keys). New keys under a section
+    the owner keeps whole, and new top-level keys, stay. Returns (lines, removed paths)."""
+    mine_flat = flatten(yaml_to_obj(values_text))
+    base_flat = upstream_flat(chart, result["base"])
+    mine_tree = {path[:depth] for path in mine_flat for depth in range(1, len(path) + 1)}
+    base_tree = {path[:depth] for path in base_flat for depth in range(1, len(path) + 1)}
+
+    def coverage(parent):
+        under = [path for path in base_flat if path[:len(parent)] == parent and len(path) > len(parent)]
+        return sum(1 for path in under if path in mine_flat) / len(under) if under else 1.0
+
+    nodes = index_nodes(lines)
+    remove = []
+    for path, node in nodes.items():
+        if path in mine_tree:
+            continue
+        parent = path[:-1]
+        if parent and parent not in mine_tree:
+            continue                       # an ancestor goes already
+        if path in base_tree or (parent and coverage(parent) < 0.5):
+            remove.append(node)
+    # Collect every line to drop against the original numbering, then drop them in one pass:
+    # ranges can overlap (a block's trailing examples are the next block's leading comments).
+    drop = set()
+    removed = []
+    for node in remove:
+        first = node.line
+        while first > 0 and lines[first - 1].strip().startswith("#") and indent_of(lines[first - 1]) >= node.indent:
+            first -= 1
+        end = node.end
+        while end + 1 < len(lines) and lines[end + 1].strip().startswith("#") and indent_of(lines[end + 1]) > node.indent:
+            end += 1                       # commented examples that belong to the block
+        drop.update(range(first, end + 1))
+        removed.append(node.path)
+    lines = [line for number, line in enumerate(lines) if number not in drop]
+    # Tidy the gaps: no runs of blank lines, no blank line at the end.
+    tidy = []
+    for line in lines:
+        if not line.strip() and tidy and not tidy[-1].strip():
+            continue
+        tidy.append(line)
+    while tidy and not tidy[-1].strip():
+        tidy.pop()
+    return tidy, sorted(removed, key=fmt_path)
 
 
 def restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed=None):
@@ -1120,7 +1174,7 @@ def cmd_merge(args):
     for chart in pick_chart(args.app, args.chart):
         values_text = values_source(chart, args.values_ref)
         result = analyze_chart(chart, values_text, args.target or chart.version)
-        merged, notes = merged_text(chart, values_text, result)
+        merged, notes = merged_text(chart, values_text, result, trimmed=args.trimmed)
         if args.write:
             destination = os.path.join(REPO_ROOT, chart.values_path)
         else:
@@ -1204,6 +1258,8 @@ def main():
         item.add_argument("--values-ref", help="read the values file from this git ref instead of the working tree")
         if name == "merge":
             item.add_argument("--write", action="store_true", help="overwrite the values file in the repo")
+            item.add_argument("--trimmed", action="store_true",
+                              help="the owner keeps only part of the chart's values: leave out what the file doesn't have")
     item = common("new-keys", cmd_new_keys, "keys upstream added since the base, with their docs")
     item.add_argument("--target", help="chart version to compare (default: the pinned one)")
     item.add_argument("--values-ref", help="the pre-sync values file (e.g. <sync commit>^), which sets the base")

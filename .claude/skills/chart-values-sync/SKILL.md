@@ -114,7 +114,11 @@ When a Renovate PR bumps a chart major (or the owner asks what to check before m
    - **Your own comment lines**: the merge re-places them (see above); check the ones it
      reports as not re-placed, and skim the diff for the rest.
    - **full copy vs overrides only**: an overrides-only file is not the owner's convention;
-     ask whether to convert it before syncing.
+     ask whether to convert it before syncing. A **trimmed** file is a third kind: the owner
+     deliberately keeps only what one mode of the chart uses (loki: single-binary only, the
+     other components dropped). Sync it with `merge --trimmed`: every key the file has is
+     synced in full, blocks it doesn't have stay out at any depth, new keys come in only under
+     sections kept whole. Apps synced this way: **loki**.
 2. `merge <app> --write`, then fix any `NOTE manual:` / `CHECK` lines by hand.
 3. `verify <app>`. The render must be IDENTICAL, or differ only where the analysis listed a
    changed default. Explain each difference to the owner (it is a real behavior change the

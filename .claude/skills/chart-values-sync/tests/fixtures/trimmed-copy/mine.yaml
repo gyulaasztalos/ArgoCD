@@ -1,0 +1,28 @@
+# -- Global settings
+global:
+  clusterDomain: cluster.local
+  registry: docker.io
+
+# -- Deployment mode
+deploymentMode: SingleBinary
+
+loki:
+  # -- Auth
+  auth_enabled: false
+  podSecurityContext:
+    fsGroup: 10001
+
+monitoring:
+  serviceMonitor:
+    enabled: true
+
+# -- Single binary
+singleBinary:
+  replicas: 1
+  persistence:
+    size: 10Gi
+
+######################################################################
+# -- Backend
+backend:
+  replicas: 0

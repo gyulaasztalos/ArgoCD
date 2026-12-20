@@ -7,6 +7,7 @@ Each directory under fixtures/ is one case:
   expected.yaml  the merged file the tool must produce (reviewed by hand)
   notes.txt      optional: lines that must appear among the merge NOTEs
   templates.txt  optional: keys the chart's templates read (`.Values.<key>`), one per line
+  mode.txt       optional: `trimmed` runs the merge with --trimmed
 
 Run:  python3 -m unittest discover -s .claude/skills/chart-values-sync/tests
 Regenerate the golden files after an intended change, then review the diff:
@@ -73,7 +74,9 @@ class MergeFixtures(unittest.TestCase):
                 chart = FakeChart(case)
                 mine = read(os.path.join(directory, "mine.yaml"))
                 result = cvs.analyze_chart(chart, mine, "target")
-                merged, notes = cvs.merged_text(chart, mine, result)
+                mode_path = os.path.join(directory, "mode.txt")
+                trimmed = os.path.exists(mode_path) and read(mode_path).strip() == "trimmed"
+                merged, notes = cvs.merged_text(chart, mine, result, trimmed=trimmed)
 
                 # The merge must carry exactly the planned customizations.
                 self.assertEqual(cvs.check_merge(mine, merged, result, chart), [])

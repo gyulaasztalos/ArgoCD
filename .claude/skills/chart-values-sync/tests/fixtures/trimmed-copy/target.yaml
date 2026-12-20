@@ -1,0 +1,53 @@
+# -- Global settings
+global:
+  clusterDomain: cluster.local
+  registry: docker.io
+
+# -- Labels added to every resource
+commonLabels: {}
+
+# -- Deployment mode
+deploymentMode: SimpleScalable
+
+loki:
+  # -- Auth
+  auth_enabled: true
+  podSecurityContext:
+    fsGroup: 10001
+    # -- New in the target
+    fsGroupChangePolicy: OnRootMismatch
+
+monitoring:
+  serviceMonitor:
+    enabled: false
+  # -- Deprecated self monitoring
+  selfMonitoring:
+    enabled: false
+    tenant: self
+
+# -- Single binary
+singleBinary:
+  replicas: 0
+  persistence:
+    size: 10Gi
+    # -- New in the target
+    storageClass: null
+
+######################################################################
+# -- Backend
+backend:
+  replicas: 3
+  autoscaling:
+    enabled: false
+    # example: minReplicas: 1
+  # -- Pod annotations
+  podAnnotations: {}
+  # -- New in the target
+  topologySpreadConstraints: []
+
+######################################################################
+# -- Ingester
+ingester:
+  replicas: 0
+  persistence:
+    enabled: false
