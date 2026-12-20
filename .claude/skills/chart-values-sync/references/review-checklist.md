@@ -67,6 +67,12 @@ kubectl get --raw "${PROM}/query?query=<urlencoded PromQL>"
 - Don't override `image.tag`: Renovate bumps the chart and the tag follows its appVersion.
   A pinned tag needs a reason (and a Renovate rule). To unpin, comment the key out
   (`# tag: ""`, keeping upstream's default as the comment), don't set it to `""`.
+- Comment out every image reference that doesn't render (a disabled sub-chart, legacy
+  mode, backup or init feature), even when it is upstream's own line: Renovate bumps any
+  `repository` + `tag` pair or `image: repo:tag` string, so a dead one gets PRs and
+  drifts from upstream. Comment out the parent key too when nothing else is left under
+  it: an empty key is null, and null deletes the chart's default map. Check with
+  `grep image: ` on the render.
 
 ## 7. Monitoring
 

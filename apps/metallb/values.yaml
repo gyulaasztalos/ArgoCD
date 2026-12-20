@@ -42,15 +42,15 @@ prometheus:
   metricsPort: 9120
 
   # prometheus doesn't have the permission to scrape all namespaces so we give it permission to scrape metallb's one
-  rbacPrometheus: true
+  rbacPrometheus: false
 
   # the service account used by prometheus
   # required when " .Values.prometheus.rbacPrometheus == true " and " .Values.prometheus.podMonitor.enabled=true or prometheus.serviceMonitor.enabled=true "
-  serviceAccount: monitoring-kube-prometheus-prometheus
+  serviceAccount: ""
 
   # the namespace where prometheus is deployed
   # required when " .Values.prometheus.rbacPrometheus == true " and " .Values.prometheus.podMonitor.enabled=true or prometheus.serviceMonitor.enabled=true "
-  namespace: monitoring
+  namespace: ""
 
   # Prometheus Operator PodMonitors
   # Must stay false: the chart hard-fails if this and serviceMonitor are both
@@ -127,7 +127,10 @@ prometheus:
     interval:
 
     # 	metric relabel configs to apply to samples before ingestion.
-    metricRelabelings: []
+    metricRelabelings:
+      - action: drop
+        sourceLabels: [__name__]
+        regex: '(controller_runtime_reconcile_time_seconds|workqueue_(work|queue)_duration_seconds)_bucket'
     # - action: keep
     #   regex: 'kube_(daemonset|deployment|pod|namespace|node|statefulset).+'
     #   sourceLabels: [__name__]
@@ -236,12 +239,10 @@ controller:
     # nobody
     runAsUser: 65534
     fsGroup: 65534
-  # Not a DaemonSet, but it shipped with the same `resources: {}` hole and was
-  # the largest unaccounted pod in this namespace: 75Mi measured, 0 requested.
   resources:
     requests:
-      cpu: "25m"
-      memory: "128Mi"
+      cpu: "10m"
+      memory: "152Mi"
   nodeSelector: {}
   tolerations: []
   # cluster-critical, NOT node-critical: this is a single-replica controller
@@ -324,15 +325,11 @@ speaker:
   # The chart ships no requests at all. A pod requesting nothing is not merely
   # unaccounted for in capacity planning -- it is permanently in kubelet's
   # most-evictable bucket, because "usage exceeds request" is true for any
-  # usage above zero. Measured speaker usage is 34-45Mi across the 4 nodes.
-  #
-  # No memory limit on purpose: if the speaker dies this node stops answering
-  # BGP and its share of the LoadBalancer IPs blackholes. Eviction thresholds
-  # are the backstop, not an OOM kill.
+  # usage above zero.
   resources:
     requests:
-      cpu: "25m"
-      memory: "96Mi"
+      cpu: "10m"
+      memory: "72Mi"
   nodeSelector: {}
   tolerations: []
   # The speaker owns this node's BGP session to the router (10.10.50.1).
@@ -376,7 +373,7 @@ speaker:
     enabled: false
     image:
       repository: quay.io/frrouting/frr
-      tag: 10.7.1
+      # tag: 10.5.3
       pullPolicy:
     metricsPort: 9121
     resources: {}
@@ -442,12 +439,6 @@ frrk8s:
 # https://github.com/metallb/frr-k8s/blob/main/charts/frr-k8s/values.yaml
 frr-k8s:
   prometheus:
-    # -- Give Prometheus permission to scrape the metallb-system namespace.
-    # The subchart has its own copy of these three keys; the top-level
-    # `prometheus:` block above does NOT propagate into it.
-    rbacPrometheus: true
-    serviceAccount: monitoring-kube-prometheus-prometheus
-    namespace: monitoring
     serviceMonitor:
       # -- Enable Prometheus ServiceMonitor for frr-k8s metrics.
       enabled: true
@@ -459,6 +450,10 @@ frr-k8s:
         - sourceLabels: [__meta_kubernetes_pod_node_name]
           targetLabel: node
           action: replace
+      metricRelabelings:
+        - action: drop
+          sourceLabels: [__name__]
+          regex: '(controller_runtime_reconcile_time_seconds|workqueue_(work|queue)_duration_seconds)_bucket'
       # Left un-renamed on purpose: nothing in this repo consumes the legacy
       # "metallb_" BGP metric names, and keeping the native prefix makes it
       # obvious which component actually owns the BGP session.
@@ -488,26 +483,16 @@ frr-k8s:
     priorityClassName: "system-node-critical"
 
     # Like the speaker, every container here shipped with `resources: {}`.
-    # That left ~110Mi per node of real memory invisible to the scheduler AND
-    # put all five containers in kubelet's first-to-evict bucket. Requests are
-    # sized from measured steady state across the 4 nodes, with headroom:
-    #
-    #   controller  21-28Mi -> 64Mi     frr-status  16-19Mi -> 32Mi
-    #   frr         31-33Mi -> 64Mi     reloader     0- 3Mi -> 16Mi
-    #   frr-metrics 22-30Mi -> 48Mi                  total    224Mi
-    #
-    # Limits are deliberately omitted throughout: an OOM kill here is a routing
-    # outage, and the node eviction thresholds are the intended safety net.
     # -- frr-k8s controller container.
     resources:
       requests:
-        cpu: "25m"
-        memory: "64Mi"
+        cpu: "10m"
+        memory: "48Mi"
     frr:
       resources:
         requests:
-          cpu: "25m"
-          memory: "64Mi"
+          cpu: "10m"
+          memory: "48Mi"
     frrMetrics:
       resources:
         requests:
@@ -522,12 +507,10 @@ frr-k8s:
       resources:
         requests:
           cpu: "10m"
-          memory: "16Mi"
+          memory: "32Mi"
     # Note: the statuscleaner Deployment has no knobs of its own -- the subchart
     # reuses `frrk8s.resources` and `frrk8s.priorityClassName` for it, so it
-    # inherits the controller's 64Mi/25m and system-node-critical from above.
-    # Verified by `helm template`. It measures 17Mi, so the request is generous
-    # rather than tight, and at one replica that is not worth working around.
+    # inherits the controller's requests and system-node-critical from above.
 
 # networkpolicies
 networkpolicies:
