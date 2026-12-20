@@ -144,7 +144,8 @@ alloy:
   # -- Resource requests and limits to apply to the Grafana Alloy container.
   resources:
     requests:
-      memory: "192Mi"
+      cpu: "20m"
+      memory: "208Mi"
     limits:
       memory: "512Mi"
 
@@ -286,7 +287,7 @@ configReloader:
   resources:
     requests:
       cpu: "10m"
-      memory: "50Mi"
+      memory: "32Mi"
   # -- Resize policy for the config reloader container. Controls whether an
   # in-place resize of CPU or memory restarts the container.
   resizePolicy: []
@@ -563,8 +564,7 @@ serviceMonitor:
   # -- Whether to create a ServiceMonitor for Alloy.
   enabled: true
   # -- Additional labels for the service monitor.
-  additionalLabels:
-    release: prometheus-operator
+  additionalLabels: {}
   # -- Scrape interval. If not set, the Prometheus default scrape interval is used.
   interval: ""
   # -- MetricRelabelConfigs to apply to samples after scraping, but before ingestion.

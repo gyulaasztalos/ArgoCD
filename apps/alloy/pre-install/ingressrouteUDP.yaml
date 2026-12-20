@@ -10,7 +10,7 @@ spec:
     - syslog
   routes:
     - services:
-        - name: alloy-syslog
+        - name: alloy
           namespace: alloy
           port: 514
           nativeLB: true

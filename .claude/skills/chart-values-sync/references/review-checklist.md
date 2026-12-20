@@ -56,6 +56,11 @@ kubectl get --raw "${PROM}/query?query=<urlencoded PromQL>"
   sub-charts, a cert controller replaced by cert-manager): reset to upstream.
 - Customizations equal to upstream's own default after the sync are no-ops: the analysis
   lists them under "Upstream now defaults to your value".
+- Duplicates and unused objects, including those in the app's pre-/post-install
+  manifests: a hand-written Service, port or label that repeats what the chart already
+  renders, or that nothing uses. Recommend removing them, never "harmless, leave it".
+  Keep the chart-native feature and delete the hand-written copy, even when that
+  touches more files.
 
 ## 6. Images
 
