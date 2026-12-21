@@ -1,0 +1,13 @@
+app:
+  postgresql:
+    # -- postgresql host
+    host: ""
+    # -- postgresql password
+    password: ""
+  redis:
+    # -- set the redis hostname to talk to
+    host: ""
+    password: ""
+
+next:
+  enabled: false

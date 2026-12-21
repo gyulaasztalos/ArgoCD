@@ -909,6 +909,19 @@ def trim_to_owner(lines, values_text, chart, result):
     return tidy, sorted(removed, key=fmt_path)
 
 
+def commented_parent(mine_lines, number):
+    """The line of the commented-out key (`# redis:`) line `number` is nested under: the
+    nearest line above it indented less than it, when that line is a commented key. None
+    otherwise (the comment then belongs to a real node)."""
+    indent = indent_of(mine_lines[number])
+    for above in range(number - 1, -1, -1):
+        line = mine_lines[above]
+        if not line.strip() or indent_of(line) >= indent:
+            continue
+        return above if line.strip().startswith("#") and COMMENTED_KEY_RE.match(line) else None
+    return None
+
+
 def restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed=None):
     """Put every block of the owner's own comments back where it sits in the owner's file,
     also when its key is not customized (a comment explaining why a default is kept). A block
@@ -933,7 +946,16 @@ def restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed=None):
             last = number - 1
             while last > first and mine_lines[last].strip() == "#" and last not in OWN_COMMENTS:
                 last -= 1
-            blocks.append((first, last))
+            indices = list(range(first, last + 1))
+            # Nested under a commented key of the previous block, with only upstream comments
+            # between (`# redis:` / `# -- doc` / `# host: x`): one block, placed together.
+            parent_line = commented_parent(mine_lines, first)
+            if blocks and parent_line is not None and parent_line in blocks[-1][2] and all(
+                    mine_lines[n].strip().startswith("#") or not mine_lines[n].strip()
+                    for n in range(blocks[-1][1] + 1, first)):
+                previous = blocks.pop()
+                first, indices = previous[0], previous[2] + indices
+            blocks.append((first, last, indices))
         else:
             number += 1
 
@@ -941,16 +963,17 @@ def restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed=None):
         shift = target_indent - source_indent
         return [(" " * shift + line) if shift >= 0 else line[min(-shift, indent_of(line)):] for line in block]
 
-    for first, last in reversed(blocks):
-        block = mine_lines[first: last + 1]
+    for first, last, indices in reversed(blocks):
+        block = [mine_lines[n] for n in indices]
         texts = [line for line in block if line.strip() != "#"]
 
         # Leftover `# key: value` next to the owner's real `key:` in the same parent.
         parent = enclosing_node(mine_nodes, first)
         prefix = parent.path if parent else ()
         keys = [COMMENTED_KEY_RE.match(line) for line in texts]
-        if texts and all(keys) and all(prefix + (match.group("key"),) in mine_nodes for match in keys):
-            dropped += [(first + index, line.strip()) for index, line in enumerate(block) if line.strip() != "#"]
+        if texts and all(keys) and commented_parent(mine_lines, first) is None \
+                and all(prefix + (match.group("key"),) in mine_nodes for match in keys):
+            dropped += [(n, mine_lines[n].strip()) for n in indices if mine_lines[n].strip() != "#"]
             continue
 
         merged_nodes = index_nodes(lines)
@@ -969,9 +992,13 @@ def restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed=None):
 
         insert_at = None
         indent = None
+        # A blank line before the key below and a node ending right above: the block
+        # closes that node rather than documenting the key, so rule 3 decides.
+        closes_above = (below > last + 1 and above >= 0 and not mine_lines[above].strip().startswith("#")
+                        and node_ending_at(mine_nodes, above) is not None)
         # 1. a key right below
         path = by_line.get(below)
-        if path is not None and path in merged_nodes:
+        if path is not None and path in merged_nodes and not closes_above:
             insert_at = merged_nodes[path].line
             indent = merged_nodes[path].indent - mine_nodes[path].indent
         # 2. a commented-out key right below

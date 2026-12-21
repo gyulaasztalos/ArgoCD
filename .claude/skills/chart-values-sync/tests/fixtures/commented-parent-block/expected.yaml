@@ -1,0 +1,12 @@
+app:
+  postgresql:
+    # -- postgresql host
+    host: "db.example"
+    # -- postgresql password
+    password: "file:///creds/db"
+  # redis:
+    # host: "redis.example"
+    # password: "file:///creds/redis"
+
+next:
+  enabled: false

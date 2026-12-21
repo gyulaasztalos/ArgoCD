@@ -61,6 +61,12 @@ kubectl get --raw "${PROM}/query?query=<urlencoded PromQL>"
   stop the old pod first. When one change touches both, check the rollout of the change
   itself: running pods keep the old spec until replaced, so a surge pod can be blocked
   by the very rule the change removes.
+- Rollouts stay stop-first (`maxUnavailable: 1`, `maxSurge: 0`) where a second pod
+  cannot fit: DaemonSets whose pods occupy every eligible node, and memory-heavy
+  Deployments the nodes have no request headroom to double. Never reset such an
+  override to a surge default. A surge override is fine only where the new pod can start
+  beside the old one (no host ports, no required anti-affinity against itself, small
+  requests), as with kube-vip.
 - Duplicates and unused objects, including those in the app's pre-/post-install
   manifests: a hand-written Service, port or label that repeats what the chart already
   renders, or that nothing uses. Recommend removing them, never "harmless, leave it".

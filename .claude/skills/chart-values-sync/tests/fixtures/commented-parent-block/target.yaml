@@ -1,0 +1,9 @@
+app:
+  postgresql:
+    # -- postgresql host
+    host: ""
+    # -- postgresql password
+    password: ""
+
+next:
+  enabled: false

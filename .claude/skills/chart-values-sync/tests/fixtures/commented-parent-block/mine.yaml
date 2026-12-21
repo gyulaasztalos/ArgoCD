@@ -1,0 +1,12 @@
+app:
+  postgresql:
+    # -- postgresql host
+    host: "db.example"
+    password: "file:///creds/db"
+  # redis:
+    # -- set the redis hostname to talk to
+    # host: "redis.example"
+    # password: "file:///creds/redis"
+
+next:
+  enabled: false
