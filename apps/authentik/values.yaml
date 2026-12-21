@@ -81,7 +81,7 @@ global:
   # Default affinity preset for all components
   affinity:
     # -- Default pod anti-affinity rules. Either: `none`, `soft` or `hard`
-    podAntiAffinity: hard
+    podAntiAffinity: soft
     # Node affinity rules
     nodeAffinity:
       # -- Default node affinity rules. Either `none`, `soft` or `hard`
@@ -105,7 +105,7 @@ global:
   deploymentStrategy:
     type: RollingUpdate
     rollingUpdate:
-      maxSurge: 1
+      maxSurge: 0
       maxUnavailable: 1
 
   # -- Environment variables to pass to all deployed Deployments. Does not apply to GeoIP
@@ -144,15 +144,8 @@ global:
       - name: email-creds
         mountPath: /email-creds
         readOnly: true
-  # volumeMounts: []
     # - name: custom
     #   mountPath: /custom
-
-  # -- Additional volumes to all deployed Deployments.
-  # @default -- `[]` (See [values.yaml])
-  # volumes: []
-    # - name: custom
-    #   emptyDir: {}
 
   # -- Additional volumes to all deployed Deployments.
   # @default -- `[]` (See [values.yaml])
@@ -163,6 +156,8 @@ global:
       - name: email-creds
         secret:
           secretName: authentik-email-credentials
+    # - name: custom
+    #   emptyDir: {}
 
 
 # -- Authentik configuration. See the [authentik configuration docs] for details about which values are accepted here. See the note at the top of that page for details about transforming environment variable names into values here.
@@ -235,9 +230,6 @@ authentik:
     password: "file:///authentik-credentials/postgresql-password"
     # -- postgresql port
     port: 5432
-  # redis:
-    # host: "redis-master.redis.svc.cluster.local"
-    # password: "file:///authentik-credentials/redis-password"
 
 blueprints:
   # -- List of config maps to mount blueprints from.
@@ -300,29 +292,17 @@ server:
   ## Ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
   pdb:
     # -- Deploy a [PodDistrubtionBudget] for the authentik server
-    enabled: true
+    enabled: false
     # -- Labels to be added to the authentik server pdb
     labels: {}
     # -- Annotations to be added to the authentik server pdb
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    #
-    # DELIBERATELY EMPTY. `minAvailable: 1` against `replicas: 1` (see above)
-    # yields disruptionsAllowed=0 -- a PDB demanding 1 of 1 stay up forbids
-    # every VOLUNTARY eviction, so `kubectl drain` on whichever node hosts this
-    # pod hangs forever with no timeout. That is the opposite of what a PDB is
-    # for: it protected nothing (a single replica has no redundancy to protect)
-    # while making planned node maintenance impossible.
     minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%)
     ## Has higher precedence over `server.pdb.minAvailable`
-    #
-    # maxUnavailable wins over minAvailable, so this is the whole fix. At
-    # replicas=1 it means "the one pod may be evicted", i.e. drains work. If
-    # this is ever scaled to 2+, the same value keeps the semantics we actually
-    # want -- evict at most one at a time -- with no further edit needed.
-    maxUnavailable: "1"
+    maxUnavailable: ""
 
   ## authentik server image
   ## This should match what is deployed in the worker. Prefer using global.image
@@ -347,20 +327,7 @@ server:
   # -- Environment variables to pass to the authentik server. Does not apply to GeoIP
   # See configuration options at https://goauthentik.io/docs/installation/configuration/
   # @default -- `[]` (See [values.yaml])
-  env:
-    - name: AUTHENTIK_REDIS__HOST
-      value: "redis-master.redis.svc.cluster.local"
-    - name: AUTHENTIK_REDIS__PORT
-      value: "6379"
-    - name: AUTHENTIK_REDIS__USERNAME
-      value: "authentik"                # Only if using ACLs
-    - name: AUTHENTIK_REDIS__PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: authentik-credentials
-          key: redis-password
-    - name: AUTHENTIK_REDIS__DB
-      value: "0"
+  env: []
     # - name: AUTHENTIK_VAR_NAME
     #   value: VALUE
     # - name: AUTHENTIK_VAR_OTHER
@@ -757,20 +724,17 @@ worker:
   ## Ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb/
   pdb:
     # -- Deploy a [PodDistrubtionBudget] for the authentik worker
-    enabled: true
+    enabled: false
     # -- Labels to be added to the authentik worker pdb
     labels: {}
     # -- Annotations to be added to the authentik worker pdb
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    #
-    # Emptied for the same reason as server.pdb above: minAvailable=1 with
-    # replicas=1 gives disruptionsAllowed=0 and wedges `kubectl drain`.
     minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%)
     ## Has higher precedence over `worker.pdb.minAvailable`
-    maxUnavailable: "1"
+    maxUnavailable: ""
 
   ## authentik worker image
   ## This should match what is deployed in the server. Prefer using global.image
@@ -795,20 +759,7 @@ worker:
   # -- Environment variables to pass to the authentik worker. Does not apply to GeoIP
   # See configuration options at https://goauthentik.io/docs/installation/configuration/
   # @default -- `[]` (See [values.yaml])
-  env:
-    - name: AUTHENTIK_REDIS__HOST
-      value: "redis-master.redis.svc.cluster.local"
-    - name: AUTHENTIK_REDIS__PORT
-      value: "6379"
-    - name: AUTHENTIK_REDIS__USERNAME
-      value: "authentik"                # Only if using ACLs
-    - name: AUTHENTIK_REDIS__PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: authentik-credentials
-          key: redis-password
-    - name: AUTHENTIK_REDIS__DB
-      value: "0"
+  env: []
     # - name: AUTHENTIK_VAR_NAME
     #   value: VALUE
     # - name: AUTHENTIK_VAR_OTHER
@@ -1004,7 +955,7 @@ worker:
   ## authentik worker metrics service configuration
   metrics:
     # -- deploy metrics service
-    enabled: false
+    enabled: true
     service:
       # -- metrics service type
       type: ClusterIP
@@ -1020,7 +971,7 @@ worker:
       portName: metrics
     serviceMonitor:
       # -- enable a prometheus ServiceMonitor
-      enabled: false
+      enabled: true
       # -- Prometheus ServiceMonitor interval
       interval: 30s
       # -- Prometheus ServiceMonitor scrape timeout
@@ -1028,7 +979,10 @@ worker:
       # -- Prometheus [RelabelConfigs] to apply to samples before scraping
       relabelings: []
       # -- Prometheus [MetricsRelabelConfigs] to apply to samples before ingestion
-      metricRelabelings: []
+      metricRelabelings:
+        - sourceLabels: [__name__]
+          regex: authentik_tasks_duration_milliseconds_bucket
+          action: drop
       # -- Prometheus ServiceMonitor selector
       selector: {}
         # prometheus: kube-prometheus
@@ -1142,31 +1096,6 @@ geoip:
 prometheus:
   rules:
     enabled: true
-    rules:
-      - alert: AuthentikServerDown
-        expr: up{job="authentik-server"} == 0
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: "Authentik server is down"
-          description: "The authentik server has been unreachable for 5 minutes."
-      - alert: AuthentikHighLatency
-        expr: rate(authentik_http_request_duration_seconds_sum[5m]) / rate(authentik_http_request_duration_seconds_count[5m]) > 0.5
-        for: 10m
-        labels:
-          severity: warning
-        annotations:
-          summary: "High request latency on authentik server"
-          description: "The average request latency on authentik server is above 0.5 seconds for 10 minutes."
-      - alert: AuthentikWorkerDown
-        expr: up{job="authentik-worker"} == 0
-        for: 5m
-        labels:
-          severity: critical
-        annotations:
-          summary: "Authentik worker is down"
-          description: "The authentik worker has been unreachable for 5 minutes."
     # -- PrometheusRule namespace
     namespace: ""
     # -- PrometheusRule selector
@@ -1186,7 +1115,7 @@ postgresql:
   enabled: false
   image:
     registry: docker.io
-    repository: bitnamilegacy/postgresql
+    repository: library/postgres
     # tag: "17.11-trixie"
   auth:
     username: authentik
