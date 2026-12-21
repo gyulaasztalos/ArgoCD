@@ -9,6 +9,11 @@ kubeVersionOverride: ""
 
 ## Globally shared configuration for authentik components.
 global:
+
+  # To override bitnami images
+  security:
+    allowInsecureImages: true
+
   # -- Provide a name in place of `authentik`
   nameOverride: ""
   # -- String to fully override `"authentik.fullname"`
@@ -132,13 +137,6 @@ global:
 
   # -- Additional volumeMounts to all deployed Deployments. Does not apply to GeoIP
   # @default -- `[]` (See [values.yaml])
-  volumes:
-      - name: authentik-credentials
-        secret:
-          secretName: authentik-credentials
-      - name: email-creds
-        secret:
-          secretName: authentik-email-credentials
   volumeMounts:
       - name: authentik-credentials
         mountPath: /authentik-credentials
@@ -156,8 +154,19 @@ global:
     # - name: custom
     #   emptyDir: {}
 
+  # -- Additional volumes to all deployed Deployments.
+  # @default -- `[]` (See [values.yaml])
+  volumes:
+      - name: authentik-credentials
+        secret:
+          secretName: authentik-credentials
+      - name: email-creds
+        secret:
+          secretName: authentik-email-credentials
 
-## Authentik configuration
+
+# -- Authentik configuration. See the [authentik configuration docs] for details about which values are accepted here. See the note at the top of that page for details about transforming environment variable names into values here.
+# @default -- See [values.yaml]
 authentik:
   # -- whether to create the authentik configuration secret
   enabled: true
@@ -166,12 +175,17 @@ authentik:
   # -- Secret key used for cookie singing and unique user IDs,
   # don't change this after the first install
   secret_key: "file:///authentik-credentials/secret-key"
+  ## use existing secret for authentik configuration instead of creating one
+  ## WARNING: when set, authentik.* secret values are ignored
+  existingSecret:
+    # -- name of an existing secret to use for authentik configuration. This secret must contain keys matching configuration option names, see the docs for the full list of configuration options https://docs.goauthentik.io/install-config/configuration/
+    secretName: ""
   events:
     context_processors:
       # -- Path for the GeoIP City database. If the file doesn't exist, GeoIP features are disabled.
-      geoip: /geoip/GeoLite2-City.mmdb
+      geoip: "/geoip/dbip-city-lite.mmdb"
       # -- Path for the GeoIP ASN database. If the file doesn't exist, GeoIP features are disabled.
-      asn: /geoip/GeoLite2-ASN.mmdb
+      asn: "/geoip/dbip-asn-lite.mmdb"
   web:
     # -- Relative path the authentik instance will be available at. Value _must_ contain both a leading and trailing slash.
     path: /
@@ -217,11 +231,11 @@ authentik:
     # -- postgresql Username
     # @default -- `authentik`
     user: "authentik"
+    # -- postgresql password
     password: "file:///authentik-credentials/postgresql-password"
+    # -- postgresql port
     port: 5432
   # redis:
-    # -- set the redis hostname to talk to
-    # @default -- `{{ .Release.Name }}-redis-master`
     # host: "redis-master.redis.svc.cluster.local"
     # password: "file:///authentik-credentials/redis-password"
 
@@ -239,6 +253,7 @@ blueprints:
   # Only keys in the secret ending with `.yaml` will be discovered and applied.
   secrets:
     - authentik-blueprint-secrets
+
 
 ## authentik server
 server:
@@ -430,6 +445,8 @@ server:
 
   # -- serviceAccount to use for authentik server pods
   serviceAccountName: ~
+  # -- (bool) automount behavior for service account token in server pods. Only applies if server.serviceAccountName is set.
+  automountServiceAccountToken: ~
 
   # -- authentik server pod-level security context
   # @default -- `{}` (See [values.yaml])
@@ -445,7 +462,7 @@ server:
     # runAsNonRoot: true
     # readOnlyRootFilesystem: true
     # allowPrivilegeEscalation: false
-    # seccomProfile:
+    # seccompProfile:
     #   type: RuntimeDefault
     # capabilities:
     #   drop:
@@ -857,6 +874,13 @@ worker:
     requests:
       memory: 384Mi
 
+  # authentik worker container ports
+  containerPorts:
+    # -- http container port
+    http: 9000
+    # -- metrics container port
+    metrics: 9300
+
   # -- Host Network for authentik worker pods
   hostNetwork: false
 
@@ -867,6 +891,8 @@ worker:
 
   # -- serviceAccount to use for authentik worker pods. If set, overrides the value used when serviceAccount.create is true
   serviceAccountName: ~
+  # -- (bool) automount behavior for service account token in worker pods. Only applies if worker.serviceAccountName is set.
+  automountServiceAccountToken: ~
 
   # -- authentik worker pod-level security context
   # @default -- `{}` (See [values.yaml])
@@ -882,7 +908,7 @@ worker:
     # runAsNonRoot: true
     # readOnlyRootFilesystem: true
     # allowPrivilegeEscalation: false
-    # seccomProfile:
+    # seccompProfile:
     #   type: RuntimeDefault
     # capabilities:
     #   drop:
@@ -975,6 +1001,49 @@ worker:
     #   maxSurge: 25%
     #   maxUnavailable: 25%
 
+  ## authentik worker metrics service configuration
+  metrics:
+    # -- deploy metrics service
+    enabled: false
+    service:
+      # -- metrics service type
+      type: ClusterIP
+      # -- metrics service clusterIP. `None` makes a "headless service" (no virtual IP)
+      clusterIP: ""
+      # -- metrics service annotations
+      annotations: {}
+      # -- metrics service labels
+      labels: {}
+      # -- metrics service port
+      servicePort: 9300
+      # -- metrics service port name
+      portName: metrics
+    serviceMonitor:
+      # -- enable a prometheus ServiceMonitor
+      enabled: false
+      # -- Prometheus ServiceMonitor interval
+      interval: 30s
+      # -- Prometheus ServiceMonitor scrape timeout
+      scrapeTimeout: 3s
+      # -- Prometheus [RelabelConfigs] to apply to samples before scraping
+      relabelings: []
+      # -- Prometheus [MetricsRelabelConfigs] to apply to samples before ingestion
+      metricRelabelings: []
+      # -- Prometheus ServiceMonitor selector
+      selector: {}
+        # prometheus: kube-prometheus
+
+      # -- Prometheus ServiceMonitor scheme
+      scheme: ""
+      # -- Prometheus ServiceMonitor tlsConfig
+      tlsConfig: {}
+      # -- Prometheus ServiceMonitor namespace
+      namespace: ""
+      # -- Prometheus ServiceMonitor labels
+      labels: {}
+      # -- Prometheus ServiceMonitor annotations
+      annotations: {}
+
 
 serviceAccount:
   # -- Create service account. Needed for managed outposts
@@ -1063,7 +1132,7 @@ geoip:
     # runAsNonRoot: true
     # readOnlyRootFilesystem: true
     # allowPrivilegeEscalation: false
-    # seccomProfile:
+    # seccompProfile:
     #   type: RuntimeDefault
     # capabilities:
     #   drop:
@@ -1108,27 +1177,64 @@ prometheus:
     labels: {}
     # -- PrometheusRule annotations
     annotations: {}
+    # -- PrometheusRuleGroup additional annotations
+    additionalRuleGroupAnnotations: {}
 
 
 postgresql:
   # -- enable the Bitnami PostgreSQL chart. Refer to https://github.com/bitnami/charts/blob/main/bitnami/postgresql/ for possible values.
   enabled: false
   image:
+    registry: docker.io
     repository: bitnamilegacy/postgresql
-    # tag: 17.6.0-debian-12-r4
+    # tag: "17.11-trixie"
   auth:
     username: authentik
     database: authentik
     # password: ""
   primary:
+    args:
+      - -c
+      - config_file=/bitnami/postgresql/conf/postgresql.conf
+      - -c
+      - hba_file=/bitnami/postgresql/conf/pg_hba.conf
+    configuration: |
+      listen_addresses = '*'
+      port = '5432'
+      wal_level = 'replica'
+      fsync = 'on'
+      hot_standby = 'on'
+      log_connections = 'false'
+      log_disconnections = 'false'
+      log_hostname = 'false'
+      client_min_messages = 'error'
+      include_dir = 'conf.d'
+    pgHbaConfiguration: |
+      host     all             all             0.0.0.0/0               scram-sha-256
+      host     all             all             ::/0                    scram-sha-256
+      local    all             all                                     scram-sha-256
+      host     all             all        127.0.0.1/32                 scram-sha-256
+      host     all             all        ::1/128                      scram-sha-256
     extendedConfiguration: |
       max_connections = 500
+    extraEnvVars:
+      - name: POSTGRES_DB
+        value: '{{ (include "postgresql.v1.database" .) }}'
     resourcesPreset: "none"
     # persistence:
     #   enabled: true
     #   storageClass:
     #   accessModes:
     #     - ReadWriteOnce
+    containerSecurityContext:
+      readOnlyRootFilesystem: true
+    extraVolumeMounts:
+      - name: postgresql-socket
+        mountPath: /var/run/postgresql
+    extraVolumes:
+      - name: postgresql-socket
+        emptyDir: {}
+
   readReplicas:
     resourcesPreset: "none"
   backup:
@@ -1137,29 +1243,14 @@ postgresql:
     resourcesPreset: "none"
   volumePermissions:
     resourcesPreset: "none"
+    image:
+      repository: debian
+      # tag: 13-slim
   metrics:
     resourcesPreset: "none"
-
-
-redis:
-  # -- enable the Bitnami Redis chart. Refer to https://github.com/bitnami/charts/blob/main/bitnami/redis/ for possible values.
-  enabled: false
-  architecture: standalone
-  auth:
-    enabled: false
-  master:
-    resourcesPreset: "none"
-  replica:
-    resourcesPreset: "none"
-  sentinel:
-    resourcesPreset: "none"
-  metrics:
-    resourcesPreset: "none"
-  volumePermissions:
-    resourcesPreset: "none"
-  sysctl:
-    resourcesPreset: "none"
-
+    image:
+      repository: prometheuscommunity/postgres-exporter
+      # tag: v0.19.1
 
 # -- additional resources to deploy. Those objects are templated.
 additionalObjects: []
