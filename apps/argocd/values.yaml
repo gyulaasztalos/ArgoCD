@@ -207,10 +207,6 @@ configs:
     ## Ref: https://argo-cd.readthedocs.io/en/stable/operator-manual/app-sync-using-impersonation/
     application.sync.impersonation.enabled: false
 
-    # -- Enable logs RBAC enforcement
-    ## Ref: https://argo-cd.readthedocs.io/en/latest/operator-manual/upgrading/2.3-2.4/#enable-logs-rbac-enforcement
-    server.rbac.log.enforce.enable: false
-
     # -- Enable exec feature in Argo UI
     ## Ref: https://argo-cd.readthedocs.io/en/latest/operator-manual/rbac/#exec-resource
     exec.enabled: false
@@ -477,50 +473,12 @@ configs:
     # (e.g.)
     # otlp.address: ''
 
-    ## Controller Properties
-    # -- Number of application status processors
-    controller.status.processors: 20
-    # -- Number of application operation processors
-    controller.operation.processors: 10
-    # -- Specifies timeout between application self heal attempts
-    controller.self.heal.timeout.seconds: 5
-    # -- Repo server RPC call timeout seconds.
-    controller.repo.server.timeout.seconds: 60
-    # -- Specifies the timeout after which a sync would be terminated. 0 means no timeout
-    controller.sync.timeout.seconds: 0
+    controller.kubectl.parallelism.limit: 5
 
     ## Server properties
     # -- Run server without TLS
     ## NOTE: This value should be set when you generate params by other means as it changes ports used by ingress template.
     server.insecure: true
-    # -- Value for base href in index.html. Used if Argo CD is running behind reverse proxy under subpath different from /
-    server.basehref: /
-    # -- Directory path that contains additional static assets
-    server.staticassets: /shared/app
-    # -- Disable Argo CD RBAC for user authentication
-    server.disable.auth: false
-    # -- Enable GZIP compression
-    server.enable.gzip: true
-    # -- Enable proxy extension feature. (proxy extension is in Alpha phase)
-    server.enable.proxy.extension: false
-    # -- Set X-Frame-Options header in HTTP responses to value. To disable, set to "".
-    server.x.frame.options: sameorigin
-
-    ## Repo-server properties
-    # -- Limit on number of concurrent manifests generate requests. Any value less the 1 means no limit.
-    reposerver.parallelism.limit: 0
-
-    ## ApplicationSet Properties
-    # -- Modify how application is synced between the generator and the cluster. One of: `sync`, `create-only`, `create-update`, `create-delete`
-    applicationsetcontroller.policy: sync
-    # -- Enables use of the Progressive Syncs capability
-    applicationsetcontroller.enable.progressive.syncs: false
-
-    # -- JQ Path expression timeout
-    ## By default, the evaluation of a JQPathExpression is limited to one second.
-    ## If you encounter a "JQ patch execution timed out" error message due to a complex JQPathExpression
-    ## that requires more time to evaluate, you can extend the timeout period.
-    controller.ignore.normalizer.jq.timeout: "1s"
 
   # Argo CD RBAC policy configuration
   ## Ref: https://github.com/argoproj/argo-cd/blob/master/docs/operator-manual/rbac.md
@@ -543,8 +501,7 @@ configs:
       g, powerusers, role:admin
       g, standardusers, role:readonly
       p, vscode, applications, get, */*, allow
-      p, vscode, logs, get, *, allow
-      p, vscode, applications, update, */*, allow
+      p, vscode, applications, sync, */*, allow
       g, readonly, role:readonly
     # Policy rules are in the form:
     #  p, subject, resource, action, object, effect
@@ -753,7 +710,12 @@ configs:
   # -- Repositories list to be used by applications
   ## Creates a secret for each key/value specified below to create repositories
   ## Note: the last example in the list would use a repository credential template, configured under "configs.credentialTemplates".
-  repositories: {}
+  repositories:
+    bitnami-oci:
+      name: bitnami-oci
+      url: registry-1.docker.io
+      type: helm
+      enableOCI: "true"
     # istio-helm-repo:
     #   url: https://storage.googleapis.com/istio-prerelease/daily-build/master-latest-daily/charts
     #   name: istio.io
@@ -893,7 +855,7 @@ controller:
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    minAvailable: 1
+    minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%).
     ## Has higher precedence over `controller.pdb.minAvailable`
     maxUnavailable: ""
@@ -956,7 +918,9 @@ controller:
   extraArgs: []
 
   # -- Environment variables to pass to application controller
-  env: []
+  env:
+    - name: GOMEMLIMIT
+      value: 1000MiB
 
   # -- envFrom to pass to application controller
   # @default -- `[]` (See [values.yaml])
@@ -1027,28 +991,11 @@ controller:
   podLabels: {}
 
   # -- Resource limits and requests for the application controller pods
-  # The application-controller was the only large UNBOUNDED container in the
-  # cluster: the argocd namespace has no LimitRange and this block set a request
-  # but no limit, so nothing capped it. Measured 7-day peak is 1033Mi against a
-  # 512Mi request - it routinely runs at double what it reserves.
-  #
-  # 2Gi limit, not the commented-out 1500Mi: the peak is already 1033Mi and this
-  # controller's memory scales with the number of Applications and tracked
-  # resources, so 1500Mi is uncomfortably close. 2Gi bounds the blast radius on
-  # a 7.87Gi node while leaving ~2x headroom over observed peak.
-  #
-  # Request raised 512Mi -> 768Mi. The earlier reasoning ("leave it low, the pod
-  # is Burstable either way") had it backwards: usage is now a measured 725Mi,
-  # and a container above its request is in the FIRST group kubelet evicts.
-  # Under-requesting does not save memory the process is already using -- it
-  # only hides that usage from the scheduler and volunteers the pod for
-  # eviction. 768Mi covers the measured working set; the 2Gi limit still bounds
-  # the blast radius.
   resources:
     limits:
-      memory: 2Gi
+      memory: 1200Mi
     requests:
-  #    cpu: 250m
+      cpu: 280m
       memory: 896Mi
 
   # Application controller container ports
@@ -1133,11 +1080,11 @@ controller:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 10
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 10
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
 
   # -- terminationGracePeriodSeconds for container lifecycle hook
   terminationGracePeriodSeconds: 30
@@ -1267,18 +1214,16 @@ controller:
                 Argo CD has not reported any applications data for the past 15 minutes which
                 means that it must be down or not functioning properly.  This needs to be
                 resolved for this cloud to continue to maintain state.
-          - alert: ArgoAppNotSynced
-            expr: |
-              argocd_app_info{sync_status!="Synced"} == 1
-            for: 12h
+          - alert: ArgoAppSyncUnknown
+            expr: argocd_app_info{sync_status="Unknown"} == 1
+            for: 15m
             labels:
               severity: warning
             annotations:
-              summary: "[{{ $labels.name }}] Application not synchronized"
+              summary: "[{{ $labels.name }}] Application sync status is unknown"
               description: >
-                The application {{ $labels.name }} has not been synchronized for over
-                12 hours which means that the state of this cloud has drifted away from the
-                state inside Git.
+                Argo CD could not compare the application {{ $labels.name }} with Git for over
+                15 minutes, so changes to it are not deployed.
 
   ## Enable this and set the rules: to whatever custom rules you want for the Cluster Role resource.
   ## Defaults to off
@@ -1370,7 +1315,7 @@ dex:
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    minAvailable: 1
+    minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%).
     ## Has higher precedence over `dex.pdb.minAvailable`
     maxUnavailable: ""
@@ -1513,16 +1458,12 @@ dex:
   podLabels: {}
 
   # -- Resource limits and requests for dex
-  # 42Mi measured against a 32Mi request. Small absolute numbers, but being over
-  # request is what decides eviction order, not the size of the overshoot.
-  # There is no LimitRange in the argocd namespace, so the limit is stated here
-  # or the container is unbounded.
   resources:
     limits:
       memory: 128Mi
     requests:
       cpu: 10m
-      memory: 64Mi
+      memory: 80Mi
 
   # Dex container ports
   # NOTE: These ports are currently hardcoded and cannot be changed
@@ -1610,11 +1551,11 @@ dex:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 10
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 10
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
 
   # -- terminationGracePeriodSeconds for container lifecycle hook
   terminationGracePeriodSeconds: 30
@@ -1734,7 +1675,7 @@ redis:
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    minAvailable: 1
+    minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%).
     ## Has higher precedence over `redis.pdb.minAvailable`
     maxUnavailable: ""
@@ -1824,7 +1765,7 @@ redis:
       # -- Number of seconds after the container has started before [probe] is initiated
       initialDelaySeconds: 30
       # -- How often (in seconds) to perform the [probe]
-      periodSeconds: 20
+      periodSeconds: 15
       # -- Number of seconds after which the [probe] times out
       timeoutSeconds: 15
       # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
@@ -1837,7 +1778,7 @@ redis:
       # -- Number of seconds after the container has started before [probe] is initiated
       initialDelaySeconds: 30
       # -- How often (in seconds) to perform the [probe]
-      periodSeconds: 20
+      periodSeconds: 15
       # -- Number of seconds after which the [probe] times out
       timeoutSeconds: 15
       # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
@@ -1882,7 +1823,7 @@ redis:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 30
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 15
     # -- Number of seconds after which the [probe] times out
     timeoutSeconds: 15
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
@@ -1895,7 +1836,7 @@ redis:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 30
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 15
     # -- Number of seconds after which the [probe] times out
     timeoutSeconds: 15
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
@@ -2198,11 +2139,6 @@ externalRedis:
   existingSecret: "argocd-credentials"
   # -- External Redis Secret annotations
   secretAnnotations: {}
-  db: 0
-  tls:
-    enabled: false
-  sentinel:
-    enabled: false
 
 redisSecretInit:
   # -- (int) Maximum lifetime of the secret initialization Job in seconds
@@ -2363,7 +2299,7 @@ server:
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    minAvailable: 1
+    minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%).
     ## Has higher precedence over `server.pdb.minAvailable`
     maxUnavailable: ""
@@ -2577,15 +2513,12 @@ server:
   podLabels: {}
 
   # -- Resource limits and requests for the Argo CD server
-  # 46Mi measured against a 32Mi request. This is the API and UI -- if it is
-  # evicted you lose the ability to see or drive syncs, which is precisely when
-  # you need it. No LimitRange in this namespace, so the limit is set here.
   resources:
     limits:
       memory: 256Mi
     requests:
-      cpu: 50m
-      memory: 64Mi
+      cpu: 10m
+      memory: 160Mi
 
   # Server container ports
   containerPorts:
@@ -2664,7 +2597,7 @@ server:
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
 
   # -- terminationGracePeriodSeconds for container lifecycle hook
   terminationGracePeriodSeconds: 30
@@ -3304,7 +3237,7 @@ repoServer:
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    minAvailable: 1
+    minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%).
     ## Has higher precedence over `repoServer.pdb.minAvailable`
     maxUnavailable: ""
@@ -3493,19 +3426,12 @@ repoServer:
   podLabels: {}
 
   # -- Resource limits and requests for the repo server pods
-  # The request stays at 192Mi -- idle usage is only ~49Mi, so this is already
-  # generous. What was missing is the LIMIT. This is the spikiest component in
-  # the namespace: it shells out to `helm template` and kustomize for all 39
-  # Applications, and memory scales with the largest chart being rendered
-  # (kube-prometheus-stack is a big one). With no limit and no namespace
-  # LimitRange, a bad render could climb until the NODE ran out rather than
-  # just the pod. 1Gi is well clear of any observed render and still bounded.
   resources:
     limits:
       memory: 1Gi
     requests:
-      cpu: 10m
-      memory: 128Mi
+      cpu: 140m
+      memory: 240Mi
 
   # Repo server container ports
   containerPorts:
@@ -3587,7 +3513,7 @@ repoServer:
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
 
   # -- terminationGracePeriodSeconds for container lifecycle hook
   terminationGracePeriodSeconds: 30
@@ -3749,7 +3675,7 @@ applicationSet:
   name: applicationset-controller
 
   # -- The number of ApplicationSet controller pods to run
-  replicas: 1
+  replicas: 0
 
   # -- Runtime class name for the ApplicationSet controller
   # @default -- `""` (defaults to global.runtimeClassName)
@@ -3766,7 +3692,7 @@ applicationSet:
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    minAvailable: 1
+    minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%).
     ## Has higher precedence over `applicationSet.pdb.minAvailable`
     maxUnavailable: ""
@@ -3868,7 +3794,7 @@ applicationSet:
   ## Metrics service configuration
   metrics:
     # -- Deploy metrics service
-    enabled: true
+    enabled: false
     service:
       # -- Metrics service type
       type: ClusterIP
@@ -3884,7 +3810,7 @@ applicationSet:
       portName: http-metrics
     serviceMonitor:
       # -- Enable a prometheus ServiceMonitor
-      enabled: true
+      enabled: false
       # -- Prometheus ServiceMonitor interval
       interval: 30s
       # -- Prometheus ServiceMonitor scrapeTimeout. If empty, Prometheus uses the global scrape timeout unless it is less than the target's scrape interval value in which the latter is used.
@@ -3951,9 +3877,6 @@ applicationSet:
   podLabels: {}
 
   # -- Resource limits and requests for the ApplicationSet controller pods.
-  # 41Mi measured against 64Mi requested -- the one argocd component that was
-  # already sized correctly. Only the limit is added, for the same reason as the
-  # others: no LimitRange in this namespace means unbounded otherwise.
   resources:
     limits:
       memory: 128Mi
@@ -3995,13 +3918,13 @@ applicationSet:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 10
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 10
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Minimum consecutive failures for the [probe] to be considered failed after having succeeded
-    failureThreshold: 5
+    failureThreshold: 3
 
   livenessProbe:
     # -- Enable Kubernetes liveness probe for ApplicationSet controller
@@ -4009,13 +3932,13 @@ applicationSet:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 10
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 10
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Minimum consecutive failures for the [probe] to be considered failed after having succeeded
-    failureThreshold: 5
+    failureThreshold: 3
 
   ## Startup probe for ApplicationSet controller (optional)
   ## Ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
@@ -4305,7 +4228,7 @@ notifications:
     annotations: {}
     # -- Number of pods that are available after eviction as number or percentage (eg.: 50%)
     # @default -- `""` (defaults to 0 if not specified)
-    minAvailable: 1
+    minAvailable: ""
     # -- Number of pods that are unavailable after eviction as number or percentage (eg.: 50%).
     ## Has higher precedence over `notifications.pdb.minAvailable`
     maxUnavailable: ""
@@ -4502,7 +4425,6 @@ notifications:
   podLabels: {}
 
   # -- Resource limits and requests for the notifications controller
-  # 38Mi measured against a 32Mi request. Same treatment as dex and server.
   resources:
     limits:
       memory: 128Mi
@@ -4540,13 +4462,13 @@ notifications:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 10
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 10
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Minimum consecutive failures for the [probe] to be considered failed after having succeeded
-    failureThreshold: 5
+    failureThreshold: 3
 
   livenessProbe:
     # -- Enable Kubernetes liveness probe for notifications controller Pods
@@ -4554,13 +4476,13 @@ notifications:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 10
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 10
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
     # -- Minimum consecutive successes for the [probe] to be considered successful after having failed
     successThreshold: 1
     # -- Minimum consecutive failures for the [probe] to be considered failed after having succeeded
-    failureThreshold: 5
+    failureThreshold: 3
 
   ## Startup probe for notifications controller Pods (optional)
   ## Ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/
@@ -4641,7 +4563,12 @@ notifications:
 
   # -- Contains centrally managed global application subscriptions
   ## For more information: https://argo-cd.readthedocs.io/en/stable/operator-manual/notifications/subscriptions/
-  subscriptions: []
+  subscriptions:
+    - recipients:
+        - apprise
+      triggers:
+        - on-sync-failed
+        - on-health-degraded
     # # subscription for on-sync-status-unknown trigger notifications
     # - recipients:
     #   - slack:test2
@@ -4658,17 +4585,6 @@ notifications:
   # -- The notification template is used to generate the notification content
   ## For more information: https://argo-cd.readthedocs.io/en/stable/operator-manual/notifications/templates/
   templates:
-    template.app-sync-succeeded: |
-      webhook:
-        apprise:
-          method: POST
-          body: |
-            {
-              "tag": "argocd",
-              "title": "ArgoCD: {{.app.metadata.name}}",
-              "body": {{ printf "Application %s synced successfully at %s." .app.metadata.name .app.status.operationState.finishedAt | quote }},
-              "type": "info"
-            }
     template.app-sync-failed: |
       webhook:
         apprise:
@@ -4678,7 +4594,7 @@ notifications:
               "tag": "argocd",
               "title": "ArgoCD: {{.app.metadata.name}}",
               "body": {{ .app.status.operationState.message | quote }},
-              "type": "error"
+              "type": "failure"
             }
     template.app-health-degraded: |
       webhook:
@@ -4908,9 +4824,6 @@ notifications:
   # -- The trigger defines the condition when the notification should be sent
   ## For more information: https://argo-cd.readthedocs.io/en/stable/operator-manual/notifications/triggers/
   triggers:
-    trigger.on-sync-succeeded: |
-      - when: app.status.operationState.phase in ['Succeeded']
-        send: [app-sync-succeeded]
     trigger.on-sync-failed: |
       - when: app.status.operationState.phase in ['Error', 'Failed']
         send: [app-sync-failed]
@@ -5095,11 +5008,11 @@ commitServer:
     # -- Number of seconds after the container has started before [probe] is initiated
     initialDelaySeconds: 5
     # -- How often (in seconds) to perform the [probe]
-    periodSeconds: 20
+    periodSeconds: 10
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 1
     # -- Minimum consecutive failures for the [probe] to be considered failed after having succeeded
-    failureThreshold: 5
+    failureThreshold: 3
 
   livenessProbe:
     # -- Enable Kubernetes liveness probe for commit server
@@ -5111,9 +5024,9 @@ commitServer:
     # -- How often (in seconds) to perform the [probe]
     periodSeconds: 30
     # -- Number of seconds after which the [probe] times out
-    timeoutSeconds: 10
+    timeoutSeconds: 5
     # -- Minimum consecutive failures for the [probe] to be considered failed after having succeeded
-    failureThreshold: 5
+    failureThreshold: 3
 
   ## Startup probe for commit server (optional)
   ## Ref: https://kubernetes.io/docs/tasks/configure-pod-container/configure-liveness-readiness-startup-probes/

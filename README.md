@@ -195,7 +195,7 @@ Since UniFi OS 6 this is the only way BGP runs on the UDM. The `frr.service` uni
 13. `kubectl -n longhorn-system port-forward svc/longhorn-frontend 8080:80`
 14. `kubectl create namespace argocd`
 15. `kubectl apply -f app/argocd/pre-install/argocd-credentials.yaml`
-16. `kubectl apply -f app/argocd/pre-install/bitnami-oci.yaml`
+16. Check that `bootstrap-values.yaml` has `configs.repositories.bitnami-oci` (copy it from `apps/argocd/values.yaml`): the redis chart can't be pulled without it
 17. `kubectl apply -f app/argocd/pre-install/github-oci.yaml`
 18. `kubectl apply -f app/argocd/pre-install/github-repo.yaml`
 19. `helm install argocd argo/argo-cd --namespace argocd --values bootstrap-values.yaml`
@@ -216,7 +216,7 @@ Since UniFi OS 6 this is the only way BGP runs on the UDM. The `frr.service` uni
 34. `kubectl apply -f postgresql-cluster.yaml`
 35. `kubectl apply -f unifi-redirect.yaml`
 36. restore service monitors and prometheus rules
-37. generate new api key for the read-only account in ArgoCD and update the token in 1password
+37. generate new api key for the read-only account in ArgoCD and update the token in 1password, and one for the `vscode` account for the VS Code extension
 
 > **Note:** This setup evolves regularly. Check GitHub commits for latest updates.
 

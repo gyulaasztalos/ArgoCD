@@ -45,7 +45,8 @@ Left behind and deleted by hand if wanted: the namespace (`CreateNamespace=true`
 # 1. Install ArgoCD
 helm repo add argo https://argoproj.github.io/argo-helm && helm repo update
 #    bootstrap-values.yaml must set configs.cm."kustomize.buildOptions": --enable-helm,
-#    or apps/metallb (kustomize-over-chart) fails to render until the argocd app syncs.
+#    or apps/metallb (kustomize-over-chart) fails to render until the argocd app syncs,
+#    and configs.repositories.bitnami-oci, or the redis chart can't be pulled.
 helm install argocd argo/argo-cd --namespace argocd --values bootstrap-values.yaml
 
 # 2. Apply sealed-secrets master key BEFORE bootstrapping (stored in 1Password)
