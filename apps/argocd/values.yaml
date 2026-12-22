@@ -500,7 +500,7 @@ configs:
     policy.csv: |
       g, powerusers, role:admin
       g, standardusers, role:readonly
-      p, vscode, applications, get, */*, allow
+      g, vscode, role:readonly
       p, vscode, applications, sync, */*, allow
       g, readonly, role:readonly
     # Policy rules are in the form:
