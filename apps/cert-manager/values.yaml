@@ -536,9 +536,6 @@ podDnsConfig:
   nameservers:
     - "1.1.1.1"
     - "9.9.9.9"
-#   nameservers:
-#     - "1.1.1.1"
-#     - "8.8.8.8"
 
 # Optional hostAliases for cert-manager-controller pods. May be useful when performing ACME DNS-01 self checks.
 hostAliases: []

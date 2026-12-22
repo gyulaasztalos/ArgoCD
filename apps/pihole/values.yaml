@@ -647,8 +647,6 @@ monitoring:
       requests:
         cpu: 10m
         memory: 24Mi
-      #  cpu: 100m
-      #  memory: 128Mi
 
 podDnsConfig:
   enabled: true
