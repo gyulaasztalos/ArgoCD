@@ -10,8 +10,11 @@ spec:
     - websecure
   routes:
     - kind: Rule
-      match: Host(`prometheus.local.asztalos.net`) && PathPrefix(`/api/`)
+      match: Host(`prometheus.local.asztalos.net`) && Path(`/api/v1/write`)
       priority: 25  # Higher than your main route
+      middlewares:
+        - name: prometheus-write-basicauth
+          namespace: monitoring
       services:
         - name: monitoring-kube-prometheus-prometheus
           namespace: monitoring

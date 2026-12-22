@@ -1,0 +1,10 @@
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata:
+  name: prometheus-write-basicauth
+  namespace: monitoring
+spec:
+  basicAuth:
+    secret: prometheus-write-auth
+    removeHeader: true
