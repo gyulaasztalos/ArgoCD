@@ -1,0 +1,31 @@
+server:
+  ## Define resources requests and limits
+  resources: {}
+  # requests:
+  #   memory: 400Mi
+
+  ## Alert rules
+  rules: []
+## @section Storage parameters
+##
+
+  ## Storage
+  storage: {}
+  # claim:
+  #   size: 50Gi
+
+  # # To make it persistent
+  # persistence:
+  #   enabled: true
+  #   size: 20Gi
+  #   finalizers:
+  #     - pvc-protection
+
+  cert:
+    duration: ""
+    # Defaults to nil.
+    limit:
+  # issuerRef:
+  #   name: issuer
+
+  replicas: 1

@@ -495,6 +495,48 @@ def trailing_example_comments(lines, node):
     return end
 
 
+def comment_run(lines, first):
+    """The comment lines from line `first` on, up to the first line that is not a comment."""
+    last = first
+    while last < len(lines) and lines[last].strip().startswith("#"):
+        last += 1
+    return [line.rstrip() for line in lines[first:last]]
+
+
+def drop_removed_examples(lines, mine_lines, mine_nodes, base_text, result):
+    """Upstream shows an example below a key it leaves empty or commented out
+    (`resources: {}` + `# requests:`, `# persistence:` + `#   enabled: true`). An owner who
+    set the key and deleted the example doesn't want it back: drop the comment lines right
+    below a customized node that the base has and the owner's file no longer has there.
+    Only for keys the base does not fill in, only blocks that end at a blank line, and never
+    `## ...` or `# -- ...` lines, so docs and section headings are not touched."""
+    base_lines = base_text.splitlines()
+    base_nodes = index_nodes(base_lines)
+    base_examples = {line.rstrip() for line in base_lines if re.match(r"^\s*#(?!#| --)", line)}
+    anchors = set()
+    for path, _value in result["rows"]["apply"]:
+        for depth in range(1, len(path) + 1):
+            node = base_nodes.get(path[:depth])
+            if node is None or (node.kind in ("scalar", "null", "flowempty")
+                                and node.value in ("{}", "[]", "", "null", "~")):
+                anchors.add(path[:depth])
+                break
+    nodes = index_nodes(lines)
+    drop = set()
+    for path in anchors:
+        if path not in nodes or path not in mine_nodes:
+            continue
+        first = nodes[path].end + 1
+        run = comment_run(lines, first)
+        after = first + len(run)
+        if after < len(lines) and lines[after].strip():
+            continue
+        kept = set(comment_run(mine_lines, mine_nodes[path].end + 1))
+        drop.update(first + offset for offset, line in enumerate(run)
+                    if line in base_examples and line not in kept)
+    return [line for number, line in enumerate(lines) if number not in drop]
+
+
 def apply_customization(target_lines, mine_lines, mine_nodes, path):
     """Copy mine's node for `path` into target_lines. Returns (lines, note)."""
     target_nodes = index_nodes(target_lines)
@@ -837,6 +879,7 @@ def merged_text(chart, values_text, result, trimmed=False):
     notes += [f"{fmt_path(path)}: commented out, as in your file ({text})" for path, text in commented]
     OWN_COMMENTS.difference_update(consumed)      # those `# key:` lines are handled above
     lines, unplaced, dropped = restore_own_comment_blocks(lines, mine_lines, mine_nodes, consumed)
+    lines = drop_removed_examples(lines, mine_lines, mine_nodes, upstream_values_text(chart, result["base"]), result)
     if trimmed:
         lines, removed = trim_to_owner(lines, values_text, chart, result)
         notes.append(f"trimmed to your sections: {len(removed)} upstream blocks left out "

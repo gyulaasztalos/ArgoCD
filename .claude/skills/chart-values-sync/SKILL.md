@@ -80,6 +80,9 @@ How it works, so its output can be trusted and its gaps known:
   commented out (`NOTE image versions left to the chart`). `latest`, `""` and `null` stay
   as upstream has them: Renovate cannot bump them, and the diff to upstream stays minimal.
   Render-neutral: an absent key takes the chart's default, the same value.
+- **Upstream examples under a customized key go.** The commented example below a key upstream
+  leaves empty (`resources: {}` + `# requests:`) is replaced along with the value, and an
+  example the owner deleted from their file does not come back. `##` and `# --` doc lines stay.
 - **New keys go where upstream shows them.** A key upstream only has as a commented example
   (`# hostname: rancher.my.org`) replaces that line. A new child keeps its place relative to
   the upstream comments that follow it in the owner's file.
