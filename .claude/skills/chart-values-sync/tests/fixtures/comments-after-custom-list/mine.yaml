@@ -1,0 +1,20 @@
+global:
+  # -- Additional volumeMounts
+  volumes:
+    - name: creds
+      secret:
+        secretName: creds
+  volumeMounts:
+    - name: creds
+      mountPath: /creds
+  # volumeMounts: []
+    # - name: custom
+    #   mountPath: /custom
+
+  # -- Additional volumes
+  # volumes: []
+    # - name: custom
+    #   emptyDir: {}
+
+next:
+  enabled: false

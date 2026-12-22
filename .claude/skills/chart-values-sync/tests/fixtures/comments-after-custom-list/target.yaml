@@ -1,0 +1,13 @@
+global:
+  # -- Additional volumeMounts
+  volumeMounts: []
+    # - name: custom
+    #   mountPath: /custom
+
+  # -- Additional volumes
+  volumes: []
+    # - name: custom
+    #   emptyDir: {}
+
+next:
+  enabled: false

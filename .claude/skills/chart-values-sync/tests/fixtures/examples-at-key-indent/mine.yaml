@@ -1,0 +1,13 @@
+controller:
+  # -- Resource limits
+  resources:
+    requests:
+      cpu: 10m
+
+  # -- PrometheusRule rules
+  rules:
+    - alert: Mine
+      expr: up == 0
+
+  # -- Host network
+  hostNetwork: false

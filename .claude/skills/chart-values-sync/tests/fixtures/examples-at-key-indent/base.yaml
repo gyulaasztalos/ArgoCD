@@ -1,0 +1,18 @@
+controller:
+  # -- Resource limits
+  resources: {}
+  #  limits:
+  #    cpu: 500m
+  #  requests:
+  #    cpu: 250m
+
+  # -- PrometheusRule rules
+  rules: []
+  # - alert: Missing
+  #   expr: |
+  #     absent(info) == 1
+  #   labels:
+  #     severity: critical
+
+  # -- Host network
+  hostNetwork: false

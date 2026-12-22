@@ -394,8 +394,11 @@ def index_nodes(lines):
         else:
             kind = "null"
 
-        # The node spans every following line that belongs to it.
+        # The node spans every following line that belongs to it. Trailing comments belong to
+        # it only up to the first comment at the key's own indent or less: from there on they
+        # document the next key (`# -- Additional volumes` / `# volumes: []` / `  # - name: x`).
         end = number
+        closed = False
         scan = number + 1
         while scan < count:
             text = lines[scan]
@@ -406,7 +409,10 @@ def index_nodes(lines):
                 if not inside:
                     break
                 end = scan
-            elif text.strip().startswith("#") and indent_of(text) > indent and kind in ("map", "seq", "blockscalar"):
+                closed = False
+            elif text.strip().startswith("#") and indent_of(text) <= indent:
+                closed = True
+            elif text.strip().startswith("#") and not closed and kind in ("map", "seq", "blockscalar"):
                 end = scan
             scan += 1
         if kind == "map" and nxt.strip() in ("{}", "[]"):
@@ -474,14 +480,15 @@ def node_text(lines, node, new_indent, with_comments=True):
 
 def trailing_example_comments(lines, node):
     """Commented-out examples right below an empty inline value (`resources: {}` + `# requests:`),
-    including commented list items written at the key's own indent (`args: []` + `#  - "--x"`)."""
+    including those written at the key's own indent: list items (`args: []` + `#  - "--x"`) and
+    lines indented after the `#` (`#  limits:`, `#   expr: |`). `# -- doc` lines never match."""
     end = node.end
     scan = node.line + 1
     while scan < len(lines) and lines[scan].strip().startswith("#"):
         line = lines[scan]
         nested = indent_of(line) > node.indent
-        list_item = indent_of(line) == node.indent and re.match(r"^\s*#\s+- ", line)
-        if not (nested or list_item):
+        example = indent_of(line) == node.indent and re.match(r"^\s*#(\s+- |\s{2,}\S)", line)
+        if not (nested or example):
             break
         end = scan
         scan += 1
