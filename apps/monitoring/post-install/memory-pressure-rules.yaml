@@ -1,15 +1,12 @@
 ---
-# Fills the two gaps kube-prometheus-stack leaves on a node that deliberately
-# runs with swap enabled.
+# Fills the two gaps kube-prometheus-stack leaves: OOM kills, and swap running out
+# on the hosts that have it (raspberrypi and Home Assistant; the k3s nodes run without).
 #
 # Already covered by the shipped rules, so NOT duplicated here:
 #   NodeMemoryHighUtilization    MemAvailable < 10%
 #   NodeMemoryMajorPagesFaults   pgmajfault > 500/s — also the thrash signal
 #   KubeMemoryOvercommit         requests exceed capacity-minus-one-node
 #   KubeNodePressure             kubelet MemoryPressure condition
-#
-# Neither of those is relaxed or silenced: on this cluster they are currently
-# firing because they are correct.
 apiVersion: monitoring.coreos.com/v1
 kind: PrometheusRule
 metadata:

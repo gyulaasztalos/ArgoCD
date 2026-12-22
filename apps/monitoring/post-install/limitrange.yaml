@@ -19,10 +19,10 @@ spec:
     max:
       memory: 3Gi
     min:
-      cpu: 100m
+      cpu: 10m
       memory: 32Mi
     default:
       memory: 768Mi
     defaultRequest:
-      cpu: 100m
+      cpu: 10m
       memory: 64Mi

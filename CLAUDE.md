@@ -57,11 +57,6 @@ kubectl apply -f bootstrap/app-of-apps.yaml
 
 # 4. After bootstrap, apply manual EndpointSlice for Unifi redirect
 kubectl apply -f apps/traefik/post-install/unifi-redirect.yaml
-
-# 5. Apply manual Endpoints for the etcd ServiceMonitor (k3s embeds etcd, so the
-#    chart's Service selector matches nothing). Endpoints, NOT EndpointSlice —
-#    Prometheus defaults to serviceDiscoveryRole: Endpoints.
-kubectl apply -f apps/monitoring/post-install/kube-etcd-endpoints.yaml
 ```
 
 ## Sealed Secrets
@@ -108,7 +103,7 @@ Single-writer databases use a **StatefulSet** (not Deployment) with a Longhorn R
 
 ## Known Constraints
 
-- `EndpointSlice` for `unifi-redirect` and `Endpoints` for `kube-etcd` must be applied manually — `argocd-cm` excludes both kinds, so anything a chart renders of those kinds is silently dropped. The etcd one fails invisibly: Service and ServiceMonitor exist, but the dashboard is blank and all 15 etcd alerts can never fire.
+- `EndpointSlice` for `unifi-redirect` must be applied manually — `argocd-cm` excludes `Endpoints` and `EndpointSlice`, so anything a chart renders of those kinds is silently dropped. That is why etcd is scraped through a static `kube-etcd` job in `apps/monitoring/values.yaml` instead of `kubeEtcd.endpoints`; a changed control-plane IP has to be updated there.
 - flannel (v0.28) ignores a peer's IPv6-only VXLAN endpoint change (`handleUpdateLeaseEvent` only compares IPv4 when IPv4 is unchanged). After a node's IPv6 address changes, the other nodes keep tunnelling to the old one and IPv6 pod traffic to that node is dead until they restart k3s or get `bridge fdb replace <VtepMAC> dev flannel-v6.1 dst <new> self permanent`. flannel takes the first IPv6 address of eth0 (permanent ones first), which is why the node ULA is static.
 - Paperless-NGX requires a manual SQL command after first install — see `apps/paperless-ngx/README.md`
 - High memory pressure on rPi hardware; OOM kills possible under full load

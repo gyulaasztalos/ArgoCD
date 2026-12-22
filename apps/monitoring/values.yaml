@@ -190,7 +190,7 @@ defaultRules:
     kubeApiserverBurnrate: false
     kubeApiserverHistogram: false
     kubeApiserverSlos: false
-    kubeControllerManager: false
+    kubeControllerManager: true
     kubelet: true
     kubeProxy: false
     kubePrometheusGeneral: true
@@ -199,8 +199,8 @@ defaultRules:
     kubernetesResources: true
     kubernetesStorage: true
     kubernetesSystem: true
-    kubeSchedulerAlerting: false
-    kubeSchedulerRecording: false
+    kubeSchedulerAlerting: true
+    kubeSchedulerRecording: true
     kubeStateMetrics: true
     network: true
     node: true
@@ -208,7 +208,7 @@ defaultRules:
     nodeExporterRecording: true
     prometheus: true
     prometheusOperator: true
-    windows: false
+    windows: true
 
   # Defines the operator for namespace selection in rules
   # Use "=~" to include namespaces matching the pattern (default)
@@ -604,7 +604,7 @@ alertmanager:
       - name: 'null'
       - name: 'deadmanswitch'
         webhook_configs:
-          - url_file: /etc/alertmanager/secrets/deadmans_url
+          - url_file: /etc/alertmanager/secrets/alertmanager-secrets/deadmans_url
             send_resolved: false
       - name: "mailrise"
         email_configs:
@@ -618,7 +618,7 @@ alertmanager:
             from: "gyula@asztalos.net"
             smarthost: "smtp.mail.me.com:587"
             auth_username: "asztalos.gyula@icloud.com"
-            auth_password_file: /etc/alertmanager/secrets/smtp_password
+            auth_password_file: /etc/alertmanager/secrets/alertmanager-secrets/smtp_password
             require_tls: true
     templates:
     - '/etc/alertmanager/config/*.tmpl'
@@ -1091,7 +1091,8 @@ alertmanager:
     ## Secrets is a list of Secrets in the same namespace as the Alertmanager object, which shall be mounted into the
     ## Alertmanager Pods. The Secrets are mounted into /etc/alertmanager/secrets/.
     ##
-    secrets: []
+    secrets:
+      - alertmanager-secrets
 
     ## Whether to mount a service account token into the Alertmanager Pods.
     ## Alertmanager and its config-reloader do not call the Kubernetes API, so no token is mounted by default.
@@ -1207,7 +1208,7 @@ alertmanager:
 
     ## The external URL the Alertmanager instances will be available under. This is necessary to generate correct URLs. This is necessary if Alertmanager is not served from root of a DNS name. string  false
     ##
-    externalUrl:
+    externalUrl: https://alertmanager.local.asztalos.net
 
     ## The route prefix Alertmanager registers HTTP handlers for. This is useful, if using ExternalURL and a proxy is rewriting HTTP routes of a request, and the actual ExternalURL is still true,
     ## but the server serves requests under a different route prefix. For example for use with kubectl proxy.
@@ -1339,17 +1340,10 @@ alertmanager:
     #   resources: {}
 
     # Additional volumes on the output StatefulSet definition.
-    volumes:
-      - name: alertmanager-secrets-volume
-        secret:
-          secretName: alertmanager-secrets
-          defaultMode: 420
+    volumes: []
 
     # Additional VolumeMounts on the output StatefulSet definition.
-    volumeMounts:
-      - name: alertmanager-secrets-volume
-        mountPath: /etc/alertmanager/secrets
-        readOnly: true
+    volumeMounts: []
 
     ## InitContainers allows injecting additional initContainers. This is meant to allow doing some changes
     ## (permissions, dir tree) on mounted volumes before starting prometheus
@@ -1479,11 +1473,6 @@ grafana:
     limits:
       memory: 768Mi
 
-  podDisruptionBudget:
-    enabled: true
-    minAvailable:
-    maxUnavailable: 1
-
   extraSecretMounts:
     - name: grafana-secrets-mount
       secretName: grafana-secrets
@@ -1498,11 +1487,9 @@ grafana:
   grafana.ini:
     auth:
         signout_redirect_url: "https://auth.local.asztalos.net/application/o/grafana/end-session/"
-        oauth_auto_login: true
     auth.generic_oauth:
       enabled: true
       name: Authentik
-      allow_sign_up: true
       client_id: grafana  # Match client ID from your Authentik provider
       client_secret: $__file{/etc/secrets/grafana-secrets/GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET}
       scopes: openid profile email offline_access
@@ -1685,7 +1672,6 @@ grafana:
       enabled: true
       label: grafana_dashboard
       labelValue: "1"
-      foldersFromFilesStructure: true
       # Allow discovery in all namespaces for dashboards
       searchNamespace: ALL
 
@@ -1694,7 +1680,8 @@ grafana:
 
       ## Annotations for Grafana dashboard configmaps
       ##
-      annotations: {}
+      annotations:
+        grafana_folder: /tmp/dashboards/Kubernetes
 
       ## Annotation the sidecar reads to decide in which Grafana folder a dashboard
       ## is stored. Requires `provider.foldersFromFilesStructure` to be enabled.
@@ -1714,7 +1701,7 @@ grafana:
         ## so dashboards are grouped into folders instead of the default one.
         ## Required when using `folderAnnotation` above.
         ##
-        # foldersFromFilesStructure: true
+        foldersFromFilesStructure: true
     datasources:
       enabled: true
       defaultDatasourceEnabled: true
@@ -1832,13 +1819,7 @@ grafana:
     #  namespace: monitoring  (defaults to use the namespace this chart is deployed to)
 
     # labels for the ServiceMonitor
-    labels:
-      app: grafana
-      app.kubernetes.io/name: grafana
-      app.kubernetes.io/part-of: grafana
-      app.kubernetes.io/instance: grafana
-      app.kubernetes.io/component: grafana
-      prometheus: kube-prometheus-stack
+    # labels: {}
 
     # Extra scrape settings.
     # interval: ""
@@ -1961,7 +1942,13 @@ kubeApiServer:
           - le
       - action: drop
         sourceLabels: [__name__]
-        regex: 'apiserver_(watch_events_dispatch_duration_seconds|storage_list_duration_seconds|watch_cache_initialization_duration_seconds)_bucket'
+        regex: 'apiserver_(watch_events_dispatch_duration_seconds|storage_list_duration_seconds|watch_cache_initialization_duration_seconds)_(bucket|sum|count)'
+      - action: drop
+        sourceLabels: [__name__]
+        regex: 'apiserver_storage_list_((fetched|evaluated|returned)_objects_)?total'
+      - action: drop
+        sourceLabels: [__name__]
+        regex: 'scheduler_.*|(workqueue_work_duration_seconds|rest_client_(request|response)_size_bytes|rest_client_rate_limiter_duration_seconds)_(bucket|sum|count)|apiextensions_openapi_v[23]_regeneration_count|kubernetes_feature_enabled|etcd_bookmark_total|watch_cache_capacity|lasso_.*'
     # - action: keep
     #   regex: 'kube_(daemonset|deployment|pod|namespace|node|statefulset).+'
     #   sourceLabels: [__name__]
@@ -2172,7 +2159,10 @@ kubelet:
     ## MetricRelabelConfigs to apply to samples after scraping, but before ingestion.
     ## ref: https://github.com/prometheus-operator/prometheus-operator/blob/main/Documentation/api-reference/api.md#relabelconfig
     ##
-    probesMetricRelabelings: []
+    probesMetricRelabelings:
+      - action: drop
+        sourceLabels: [__name__]
+        regex: 'prober_probe_duration_seconds_bucket'
     # - sourceLabels: [__name__, image]
     #   separator: ;
     #   regex: container_([a-z_]+);
@@ -2260,11 +2250,11 @@ kubelet:
       - action: drop
         sourceLabels: [__name__]
         regex: 'scheduler_.*'
-      # Histograms served here that no dashboard and no alert reads.
+      # Metrics served here that no dashboard and no alert reads.
       # workqueue_queue_duration_seconds_bucket IS used, so only _work_ goes.
       - action: drop
         sourceLabels: [__name__]
-        regex: '(workqueue_work_duration_seconds|prober_probe_duration_seconds)_bucket'
+        regex: '(workqueue_work_duration_seconds|rest_client_(request|response)_size_bytes|rest_client_rate_limiter_duration_seconds)_(bucket|sum|count)|apiextensions_openapi_v[23]_regeneration_count|kubernetes_feature_enabled|etcd_bookmark_total|watch_cache_capacity|lasso_.*'
       # Reduce bucket cardinality of kubelet storage operations.
       - action: drop
         sourceLabels: [__name__, le]
@@ -2332,7 +2322,7 @@ kubeControllerManager:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
     # selector:
     #   component: kube-controller-manager
 
@@ -2454,7 +2444,7 @@ coreDns:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
     # selector:
     #   k8s-app: kube-dns
   serviceMonitor:
@@ -2560,7 +2550,7 @@ kubeDns:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
     # selector:
     #   k8s-app: kube-dns
   serviceMonitor:
@@ -2673,29 +2663,21 @@ kubeEtcd:
 
   ## If your etcd is not deployed as a pod, specify IPs it can be found on
   ##
-  # k3s runs etcd inside the k3s server process, not as a pod, so the chart's
-  # pod selector matches nothing and the Service was created with an empty
-  # Endpoints object — the ServiceMonitor had no target and every etcd metric
-  # and the etcd dashboard were empty. Listing the control-plane node IPs makes
-  # the chart write the Endpoints explicitly.
-  # Reachable because --etcd-expose-metrics binds 2381 on the node IP as well
-  # as 127.0.0.1 (verified: "10.10.50.22:2381" and "127.0.0.1:2381" listening).
-  # Archer (.21) is a worker and runs no etcd.
-  endpoints:
-    - 10.10.50.22   # lana
-    - 10.10.50.23   # pam
-    - 10.10.50.24   # cheryl
+  endpoints: []
+  # - 10.141.4.22
+  # - 10.141.4.23
+  # - 10.141.4.24
 
   ## Etcd service. If using kubeEtcd.endpoints only the port and targetPort are used
   ##
   service:
-    enabled: true
+    enabled: false
     port: 2381
     targetPort: 2381
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
     # selector:
     #   component: etcd
 
@@ -2720,7 +2702,7 @@ kubeEtcd:
   ##       key: etcd-client-key
   ##
   serviceMonitor:
-    enabled: true
+    enabled: false
     ## Scrape interval. If not set, the Prometheus default scrape interval is used.
     ##
     interval: ""
@@ -2845,7 +2827,7 @@ kubeScheduler:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
     # selector:
     #   component: kube-scheduler
 
@@ -2986,17 +2968,11 @@ kubeScheduler:
 ## Component scraping kube proxy
 ##
 kubeProxy:
-  # Keep true. The ServiceMonitor itself is inert — k3s binds kube-proxy's
-  # metrics port to 127.0.0.1:10249, so the scrape can never connect and adds
-  # zero series. But this flag ALSO controls the Kubernetes/Proxy dashboard, and
-  # the kubeproxy_* metrics it charts do arrive (via the kubelet endpoint, k3s
-  # being a single binary). Setting this false costs the dashboard and saves
-  # nothing.
   enabled: true
 
   # Overrides the job selector in Grafana dashboards and Prometheus rules
   # For k3s clusters, change to k3s-server
-  jobNameOverride: ""
+  jobNameOverride: "kubelet"
 
   ## If your kube proxy is not deployed as a pod, specify IPs it can be found on
   ##
@@ -3006,18 +2982,18 @@ kubeProxy:
   # - 10.141.4.24
 
   service:
-    enabled: true
+    enabled: false
     port: 10249
     targetPort: 10249
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
     # selector:
     #   k8s-app: kube-proxy
 
   serviceMonitor:
-    enabled: true
+    enabled: false
     ## Scrape interval. If not set, the Prometheus default scrape interval is used.
     ##
     interval: ""
@@ -3199,7 +3175,7 @@ prometheus-node-exporter:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
     labels:
       jobLabel: node-exporter
 
@@ -3423,7 +3399,7 @@ prometheusOperator:
         ipDualStack:
           enabled: false
           ipFamilies: ["IPv6", "IPv4"]
-          ipFamilyPolicy: "RequireDualStack"
+          ipFamilyPolicy: "PreferDualStack"
 
         ## Port to expose on each node
         ## Only used if service.type is 'NodePort'
@@ -3514,21 +3490,21 @@ prometheusOperator:
       ##
       livenessProbe:
         enabled: true
-        failureThreshold: 5
+        failureThreshold: 3
         initialDelaySeconds: 30
-        periodSeconds: 20
+        periodSeconds: 10
         successThreshold: 1
-        timeoutSeconds: 10
+        timeoutSeconds: 1
 
       ## Readiness probe
       ##
       readinessProbe:
         enabled: true
-        failureThreshold: 5
+        failureThreshold: 3
         initialDelaySeconds: 5
-        periodSeconds: 20
+        periodSeconds: 10
         successThreshold: 1
-        timeoutSeconds: 10
+        timeoutSeconds: 1
 
       ## Resource limits & requests
       ##
@@ -3696,9 +3672,9 @@ prometheusOperator:
         # https://cert-manager.io/docs/reference/api-docs/#cert-manager.io/v1.CertificateSpec
         # Defaults to nil.
         revisionHistoryLimit:
-        issuerRef:
-          name: selfsigned-issuer
-          kind: "ClusterIssuer"
+      # issuerRef:
+      #   name: "issuer"
+      #   kind: "ClusterIssuer"
 
       # -- Set the private key algorithm and size for the Certificate. See
       # https://cert-manager.io/docs/reference/api-docs/#cert-manager.io/v1.CertificatePrivateKey
@@ -4250,7 +4226,7 @@ prometheus:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
 
     ## gRPC port config
     portName: grpc
@@ -4453,15 +4429,15 @@ prometheus:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
 
   ## Configure pod disruption budgets for Prometheus
   ## ref: https://kubernetes.io/docs/tasks/run-application/configure-pdb/#specifying-a-poddisruptionbudget
   ##
   podDisruptionBudget:
-    enabled: true
-    minAvailable:
-    maxUnavailable: 1
+    enabled: false
+    minAvailable: 1
+    # maxUnavailable: ""
     unhealthyPodEvictionPolicy: AlwaysAllow
 
   ## Enable vertical pod autoscaler support for Prometheus
@@ -5078,7 +5054,7 @@ prometheus:
 
     ## External URL at which Prometheus will be reachable.
     ##
-    externalUrl: ""
+    externalUrl: https://prometheus.local.asztalos.net
 
     ## Define which Nodes the Pods are scheduled on.
     ## ref: https://kubernetes.io/docs/concepts/scheduling-eviction/assign-pod-node/#nodeselector
@@ -5349,12 +5325,6 @@ prometheus:
     ##
     # Request and limit are deliberately NOT equal.
     #
-    # The request is what the scheduler reserves, and 2800Mi reserved ~36% of a
-    # node whether or not it was used. After the metricRelabelings cut the head
-    # from 1,046k to 308k series, steady state is ~1,460Mi with a 30m peak of
-    # ~1,614Mi, so 1700Mi reserves what is actually needed and returns >1Gi of
-    # schedulable capacity to the node.
-    #
     # The limit stays at 2800Mi because the transient peaks are much higher than
     # steady state: WAL replay on startup and the 2h compaction cycle both spike
     # (2,536Mi was observed during the post-change replay). The limit is what
@@ -5367,7 +5337,7 @@ prometheus:
     resources:
       requests:
         cpu: 400m
-        memory: 2Gi
+        memory: 1600Mi
       # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
       # so it throttles bursty work whose average sits far below the cap. The cpu
       # request in this block is what allocates CPU under contention (cpu.shares).
@@ -5426,6 +5396,14 @@ prometheus:
         static_configs:
           - targets:
             - 'raspberrypi.local.asztalos.net:9100'
+      - job_name: 'kube-etcd'
+        static_configs:
+          - targets:
+            - '10.10.50.22:2381'   # lana
+            - '10.10.50.23:2381'   # pam
+            - '10.10.50.24:2381'   # cheryl
+            labels:
+              namespace: 'kube-system'
       # SMART data of hosts outside the cluster; nodename feeds the smartctl dashboards
       - job_name: 'smartctl-exporter-hosts'
         scrape_interval: 60s
@@ -6176,7 +6154,7 @@ thanosRuler:
     ipDualStack:
       enabled: false
       ipFamilies: ["IPv6", "IPv4"]
-      ipFamilyPolicy: "RequireDualStack"
+      ipFamilyPolicy: "PreferDualStack"
 
     ## Port for ThanosRuler Service to listen on
     ##
