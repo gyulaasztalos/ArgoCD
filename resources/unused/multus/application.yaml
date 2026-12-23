@@ -14,7 +14,7 @@ spec:
       ref: config
     - repoURL: https://rke2-charts.rancher.io
       chart: rke2-multus
-      targetRevision: 4.3.214
+      targetRevision: 4.3.215
       helm:
         valueFiles:
           - $config/apps/multus/values.yaml
