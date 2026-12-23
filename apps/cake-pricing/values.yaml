@@ -59,6 +59,9 @@ podAntiAffinity: true
 ports:
   - containerPort: 8000
     name: http
+  # Intake API only (POST /api/intake/offers), for cake-order — see app/serve.py.
+  - containerPort: 8001
+    name: intake
 
 # -----------------------------------------------------------------------------
 # Configuration — all via env. DB + intake + calendar + receipts tokens from the four
@@ -223,7 +226,8 @@ initContainers: []
 extraContainers: []
 
 # -----------------------------------------------------------------------------
-# Service — port 80 → container 8000. Selector keys on name + component (not the
+# Service — port 80 → container 8000 (whole app), 8001 → 8001 (intake API only).
+# Selector keys on name + component (not the
 # chart default `app: <name>`). Belt-and-suspenders with common 0.6.0: the
 # migrate/price-sync Job pods carry only `app.kubernetes.io/name` (no `app`, no
 # `component`), so they stay out of this Service's endpoints either way — the
@@ -245,6 +249,11 @@ services:
         protocol: TCP
         port: 80
         targetPort: 8000
+      # cake-order's BACKEND_URL. The ServiceMonitor scrapes only the http port.
+      - name: intake
+        protocol: TCP
+        port: 8001
+        targetPort: 8001
 
 # -----------------------------------------------------------------------------
 # IngressRoute — internal app behind Authentik. TWO routes:
