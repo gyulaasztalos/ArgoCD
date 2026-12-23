@@ -328,7 +328,8 @@ externalSecrets:
                 - Cake Pricing:
                     icon: mdi-calculator-variant
                     href: https://torta.local.asztalos.net
-                    siteMonitor: http://cake-pricing.cake-pricing.svc.cluster.local/readyz
+                    # No siteMonitor: cake-pricing's NetworkPolicy refuses it. The pod
+                    # status only says "running"; outages are the alerts' job.
                     app: cake-pricing
                     namespace: cake-pricing
                     podSelector: app=cake-pricing
