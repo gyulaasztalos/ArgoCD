@@ -145,7 +145,8 @@ env:
   - name: BACKEND_ENABLED
     value: "true"
   - name: BACKEND_URL
-    value: http://cake-pricing.cake-pricing.svc.cluster.local
+    # 8001 = the intake API only; cake-pricing's NetworkPolicy refuses 8000/80.
+    value: http://cake-pricing.cake-pricing.svc.cluster.local:8001
   - name: BACKEND_TOKEN
     valueFrom:
       secretKeyRef:
