@@ -2,8 +2,8 @@
 
 For every customization (from `cvs.py analyze`), and for what the chart renders with them.
 Back each finding with evidence: the rendered manifest, Prometheus data, cluster state, or
-upstream source/docs. The cluster is 4× Raspberry Pi 5 (archer 8 GB worker; lana, pam,
-cheryl 6 GB control planes) and memory *requests* are the scarce resource: most nodes sit
+upstream source/docs. The cluster is 4× Raspberry Pi 5 with 8 GB each (archer worker; lana, pam,
+cheryl control planes) and memory *requests* are the scarce resource: most nodes sit
 above 80 % requested, and a pod that restarts may not fit back (see `homelab-risk-posture-and-hardware-budget`;
 never propose hardware).
 

@@ -153,7 +153,7 @@ the fingerprints are written out in full in the file.
 - **Ground rules** carry the original owner's working agreement: read-only, fixes via git
   only, never commit or push, no comments in values files. The read-only rule is what makes
   the skill safe to run anytime, so keep it. Adjust the rest to how you work.
-- **Cluster facts** at the bottom: nothing site-specific should remain there besides a
+- **Cluster-specific configuration** at the bottom: nothing site-specific should remain there besides a
   pointer to `cluster.conf`. Check that it still holds after your edits.
 - **Memory step (5):** it assumes Claude Code's auto-memory. If you don't use it, drop the
   step or point it at your own notes.

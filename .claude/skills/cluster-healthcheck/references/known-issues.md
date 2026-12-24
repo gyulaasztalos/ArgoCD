@@ -103,7 +103,7 @@ On the Prometheus node, the usual trigger is the TSDB head compaction every 2 h 
 ### ESO webhook restarts every 5 min (cert lookahead > renewBefore)
 How it shows: the `external-secrets-webhook` pods show `Completed exit=0`, with hundreds of restarts. Their logs end in "certs are not valid at now + lookahead, triggering shutdown" (`certLookahead` 2160h).
 
-The webhook's default lookahead is 90 days, while cert-manager's `renewBefore` is 360h. So once the self-signed cert has less than 90 days left (from 2026-11-22), the webhook shuts down on every cert check. The fix is `webhook.lookaheadInterval` < `renewBefore`, in `apps/external-secrets/values.yaml`.
+The webhook's default lookahead is 90 days, longer than cert-manager's `renewBefore` (360h), so it shuts down on every cert check once the self-signed cert has less than 90 days left. `webhook.lookaheadInterval: "168h"` in `apps/external-secrets/values.yaml` prevents this. If it shows up again, check that this value is still set and still below `renewBefore`.
 
 ### Pending pod from fragmentation
 How it shows: a large pod (usually prometheus at 2112Mi) is Pending after a rollout reshuffle, although the free memory summed across the cluster would fit it.
@@ -172,7 +172,7 @@ Then read the release notes of the bumped image. Example: paperless-ngx 3.5.0 re
 
 Renovate's `automergeSchedule` allows weekdays 05:00–16:00 plus weekends (Europe/Budapest). Until 2026-11-26, `platformAutomerge: true` let GitHub merge as soon as checks passed, at any hour (11-25 20:43 authentik, 11-26 01:52 traefik). It is `false` since then, so Renovate merges itself, only inside the window. A merge outside the window is now itself a finding: check `renovate.json` for a reverted `platformAutomerge` and the PR's `mergedBy` (a human merge is fine). (`renovate-platform-automerge-ignores-schedule`)
 
-Merges are slow on purpose. Renovate merges only during its own runs, every few hours, and ArgoCD's ruleset requires PR branches to be up to date. Each merge sends the other PRs back for a rebase, so about one merges per run. A green automerge PR waiting a day is normal; the owner accepted this on 2026-12-01. A failed `lint` check from a kube-linter download 403 is a transient GitHub error: re-run the failed job (`env -u GH_TOKEN gh run rerun <id> --failed`). Don't propose pinning.
+Merges are slow on purpose. Renovate merges only during its own runs, every few hours, and with `rebaseWhen: conflicted` it rebases a PR only when it conflicts with `main`. A green automerge PR waiting a day is normal; the owner accepted this on 2026-12-01. A failed `lint` check from a kube-linter download 403 is a transient GitHub error: re-run the failed job (`env -u GH_TOKEN gh run rerun <id> --failed`). Don't propose pinning.
 
 ### Rollout co-locates real usage on one control-plane node
 `control-plane-swap-thrash-follows-watches`
@@ -206,15 +206,17 @@ The kubelet refuses to admit BestEffort pods while the node has MemoryPressure, 
 
 Seen on 2026-12-01 at 05:52 CET, after the rancher 2.16.0 merge.
 
-The rancher chart hardcodes `maxSurge: 1` / `maxUnavailable: 0` for one replica, and values set `antiAffinity: required`. So the new pod must fit on a node other than archer, with its 1648Mi request. When none has room, its `rancher-critical` priority preempts a priority-0 pod (paperless-ngx-0 that time). That pod and Rancher's ~1 GiB startup land on control-plane nodes, and the watch cascade follows.
+The rancher chart hardcodes `maxSurge: 1` / `maxUnavailable: 0` for one replica. At the time, values also set `antiAffinity: required`, so the new pod had to fit on a node other than archer, with its 1648Mi request. None had room, so its `rancher-critical` priority preempted a priority-0 pod (paperless-ngx-0). That pod and Rancher's ~1 GiB startup landed on control-plane nodes, and the watch cascade followed.
+
+`apps/rancher/patches/rollout-strategy.yaml` prevents this: it sets `maxSurge: 0` / `maxUnavailable: 1`, so the old pod stops before the new one starts. Rancher being down for a few minutes during a rollout is expected. If a rollout preempts a pod again, check first that the patch still applies to the rendered Deployment.
 
 How it shows:
 - A rancher ReplicaSet change in the git merges, followed within minutes by k3s restarts on all servers.
 - A priority-0 pod suddenly on another node (the `Preempted` event is gone after an hour; compare `kube_pod_info` by node).
 
-The battery's "WOULD NOT FIT" line for the rancher pod means the next Rancher rollout will preempt.
+The battery's "WOULD NOT FIT" line for the rancher pod is about moving it to another node. It does not predict a preemption on the next rollout.
 
 ### Rancher working-set creep
 `rancher-limit-thrash-and-kubeversion-gate`
 
-Rancher's working set crept ~130–150 MiB/day after a restart on 2.15 (11-14 → 11-18: 1.1 → 1.75 GiB). If 2.16.0 creeps the same way, it reaches the 2Gi limit about 6–7 days after a restart (the current pod started 2026-12-01). Track it in the "near their memory limit" section. A first restart on 2.16.0 tells whether the creep is still there.
+Rancher's working set crept ~130–150 MiB/day after a restart on 2.15 (11-14 → 11-18: 1.1 → 1.75 GiB). On 2.16.0 it has reached the 2Gi limit much sooner, ~1.3 days after a start (2026-12-02). Track it in the "near their memory limit" section.
