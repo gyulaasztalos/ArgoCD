@@ -30,7 +30,7 @@ namespace: apprise
 image:
   repository: lscr.io/linuxserver/apprise-api
   # renovate: datasource=docker depName=lscr.io/linuxserver/apprise-api
-  tag: v1.2.0-ls193
+  tag: v1.5.4-ls261
   pullPolicy: IfNotPresent
 
 # -----------------------------------------------------------------------------
