@@ -118,7 +118,7 @@ configMaps:
       PUID: "1113"
       PGID: "1113"
       TZ: "Europe/Budapest"
-      WHITELIST: "127.0.0.1 ::1 10.* ::ffff:10.* fdbf:c39a:a943:*"
+      WHITELIST: "127.0.0.1,::1,10.*,::ffff:10.*,fdbf:c39a:a943:*"
       PEERPORT: "51413"
       HOST_WHITELIST: "transmission.local.asztalos.net"
       TRANSMISSION_WEB_HOME: "/config/flood-for-transmission"
@@ -230,7 +230,7 @@ externalSecrets:
                 "rpc-socket-mode": "0750",
                 "rpc-url": "/transmission/",
                 "rpc-username": "{{ .username }}",
-                "rpc-whitelist": "127.0.0.1 ::1 10.* ::ffff:10.* fdbf:c39a:a943:*",
+                "rpc-whitelist": "127.0.0.1,::1,10.*,::ffff:10.*,fdbf:c39a:a943:*",
                 "rpc-whitelist-enabled": true,
                 "scrape-paused-torrents-enabled": true,
                 "script-torrent-added-enabled": false,
@@ -280,8 +280,9 @@ resources:
     memory: 512Mi
 
 # -----------------------------------------------------------------------------
-# Probes — EXEC: the RPC endpoint returns 401 until transmission is fully up, so
-# the probe passes as soon as it stops returning 401. Preserved verbatim.
+# Probes — EXEC, because the web UI needs the RPC credentials. Readiness passes
+# only when an authenticated request gets the UI (`-f` fails on 401/403/404).
+# Liveness passes on any HTTP answer: a restart can't fix a rejected request.
 # -----------------------------------------------------------------------------
 readinessProbe:
   exec:
@@ -289,7 +290,7 @@ readinessProbe:
       - sh
       - -c
       - |
-        curl -u "$USER:$PASS" -s -o /dev/null -w "%{http_code}" http://localhost:9091/transmission/rpc | grep -q 401 || exit 0
+        curl -sf -m 8 -u "$USER:$PASS" -o /dev/null http://localhost:9091/transmission/web/
   initialDelaySeconds: 10
   periodSeconds: 20
   failureThreshold: 5
@@ -302,7 +303,7 @@ livenessProbe:
       - sh
       - -c
       - |
-        curl -u "$USER:$PASS" -s -o /dev/null -w "%{http_code}" http://localhost:9091/transmission/rpc | grep -q 401 || exit 0
+        curl -s -m 8 -u "$USER:$PASS" -o /dev/null http://localhost:9091/transmission/web/
   initialDelaySeconds: 30
   periodSeconds: 20
   failureThreshold: 5
