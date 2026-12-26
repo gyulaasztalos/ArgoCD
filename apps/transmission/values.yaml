@@ -340,7 +340,7 @@ initContainers:
         # download instead of silently serving a broken UI; `unzip -o` keeps
         # re-runs idempotent on the persistent config volume.
         # renovate: datasource=github-releases depName=johman10/flood-for-transmission
-        FLOOD_VERSION=v1.0.1
+        FLOOD_VERSION=v2.0.0
         curl --fail -L -o /tmp/flood.zip "https://github.com/johman10/flood-for-transmission/releases/download/${FLOOD_VERSION}/flood-for-transmission.zip"
         unzip -o /tmp/flood.zip -d /config
         cp /secrets/settings.json /config/settings.json
