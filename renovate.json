@@ -91,7 +91,7 @@
         "/resources/my-cluster/group_vars/all\\.yml$/"
       ],
       "matchStrings": [
-        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>.+?) packageName=(?<packageName>.+?)(?:\\s+versioning=(?<versioning>[a-z-]+?))?\\s*\\n.+?:\\s*(?<currentValue>.+?)\\s*$"
+        "# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>.+?) packageName=(?<packageName>.+?)(?:\\s+versioning=(?<versioning>[a-z-]+?))?\\s*\\n.+?:\\s*(?<currentValue>\\S+)"
       ]
     },
     {

@@ -1,5 +1,4 @@
 ---
-# renovate: datasource=github-releases depName=k3s-ansible packageName=techno-tim/k3s-ansible
 playbook_version: v1.30.2+k3s2+tt1
 # renovate: datasource=github-releases depName=k3s packageName=k3s-io/k3s
 k3s_version: v1.37.2+k3s1
@@ -24,14 +23,12 @@ flannel_iface: eth0
 # uncomment calico_iface to use tigera operator/calico cni instead of flannel https://docs.tigera.io/calico/latest/about
 # calico_iface: "eth0"
 calico_ebpf: false # use eBPF dataplane instead of iptables
-# renovate: datasource=github-releases depName=calico packageName=projectcalico/calico versioning=semver
 calico_tag: v3.28.0 # calico version tag
 
 # uncomment cilium_iface to use cilium cni instead of flannel or calico
 # ensure v4.19.57, v5.1.16, v5.2.0 or more recent kernel
 # cilium_iface: "eth0"
 cilium_mode: native # native when nodes on same subnet or using bgp, else set routed
-# renovate: datasource=github-releases depName=cilium packageName=cilium/cilium versioning=semver
 cilium_tag: v1.16.0 # cilium version tag
 cilium_hubble: true # enable hubble observability relay and ui
 
@@ -190,7 +187,6 @@ extra_agent_args: >-
 kube_vip_enabled: false
 
 # image tag for kube-vip (unused while kube_vip_enabled is false)
-# renovate: datasource=github-releases depName=kube-vip packageName=kube-vip/kube-vip versioning=semver
 kube_vip_tag_version: v1.0.4
 # v0.8.2
 
