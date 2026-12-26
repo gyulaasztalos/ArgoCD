@@ -26,6 +26,12 @@
       "automerge": true
     },
     {
+      "description": "linuxserver.io tags end in a build counter (4.1.5-r0-ls377). The default docker versioning treats that suffix as a fixed variant name and never finds an update, so parse the counter as the build number.",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["/(^|/)linuxserver//"],
+      "versioning": "regex:^v?(?<major>\\d+)\\.(?<minor>\\d+)\\.(?<patch>\\d+)(-r\\d+)?-ls(?<build>\\d+)$"
+    },
+    {
       "description": "CI updates merge themselves, majors included",
       "matchManagers": [
         "github-actions"
