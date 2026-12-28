@@ -27,7 +27,7 @@ namespace: cake-order
 image:
   repository: asztalosgyula/cake-order
   # renovate: datasource=docker depName=asztalosgyula/cake-order
-  tag: 1.6.3
+  tag: 1.6.4
   pullPolicy: IfNotPresent
 
 # -----------------------------------------------------------------------------
