@@ -391,7 +391,7 @@ server:
     limits:
       memory: 2Gi
     requests:
-      memory: 896Mi
+      memory: 576Mi
 
   # authentik server container ports
   containerPorts:
@@ -823,7 +823,7 @@ worker:
     limits:
       memory: 1500Mi
     requests:
-      memory: 384Mi
+      memory: 288Mi
 
   # authentik worker container ports
   containerPorts:
