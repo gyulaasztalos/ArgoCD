@@ -28,7 +28,7 @@ Plain hand-written manifests (`path: apps/<name>/install`) are retired for apps 
 3. Register in `apps/kustomization.yaml`
 4. Push to `main` — ArgoCD auto-syncs (`selfHeal: true`, `prune: true`)
 
-A homelab-charts app spans **two repos**: add `charts/<name>/` there (generic `values.yaml` on `example.com`) and the Application + tailored `values.yaml` here. Push homelab-charts **first** — the Application tracks `charts/<name>` on `main` and errors until the path exists. An app with in-app OIDC also needs a provider + application in the Authentik blueprints (`apps/authentik/pre-install/`) and its client-secret field added to the 1Password item `authentik-blueprint-secrets` **before** pushing — a missing property fails that whole ExternalSecret, freezing every provider.
+A homelab-charts app spans **two repos**: add `charts/<name>/` there (generic `values.yaml` on `example.com`) and the Application + tailored `values.yaml` here. Push homelab-charts **first** — the Application tracks `charts/<name>` on `main` and errors until the path exists. For an app that already runs, push a values change **here first**: homelab-charts' defaults go live at once too, and a half that isn't overridden here yet (e.g. a new `securityContext` with the old image) breaks the app. An app with in-app OIDC also needs a provider + application in the Authentik blueprints (`apps/authentik/pre-install/`) and its client-secret field added to the 1Password item `authentik-blueprint-secrets` **before** pushing — a missing property fails that whole ExternalSecret, freezing every provider.
 
 ## Retiring an App
 
@@ -70,7 +70,7 @@ kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-ke
 
 Auto-updates `targetRevision` and image tags. Minor/patch: auto-merged weekdays 05:00–16:00 + weekends (Europe/Budapest). Major: PR only, except GitHub Actions, which auto-merge too.
 
-Renovate bumps a chart but not its `values.yaml`. `.github/workflows/values-sync.yml` opens a PR (as its own GitHub App) that syncs the file with the new chart version. Reviewing the customizations stays manual (skill `chart-values-sync`).
+Renovate bumps a chart but not its `values.yaml`. `.github/workflows/values-sync.yml` opens a PR (as its own GitHub App) that syncs the file with the new chart version. What is set by hand on GitHub: `docs/github-setup.md`. Reviewing the customizations stays manual (skill `chart-values-sync`).
 
 ## Conventions
 

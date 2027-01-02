@@ -97,6 +97,11 @@ This repository contains Kubernetes manifests for managing my HomeLab infrastruc
 - netatmo-exporter
 - tado-exporter
 
+### GitHub Setup
+Repository settings, branch protection, Renovate and the GitHub App behind the values sync are set up by hand: [docs/github-setup.md](docs/github-setup.md).
+
+---
+
 ### Bootstrap Process
 1. **Host Preparation:**
     `ansible-playbook setup_environment_rpi_cluster.yml`
