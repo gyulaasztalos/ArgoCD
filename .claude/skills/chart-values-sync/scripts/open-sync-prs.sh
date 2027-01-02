@@ -7,14 +7,16 @@
 #
 # Needs git, yq and gh (GH_TOKEN with contents and pull-requests write), and a
 # clone whose `origin` it may push to. It only ever pushes values-sync/* branches.
+# BOT_NAME and BOT_EMAIL are the identity behind GH_TOKEN: commits by anybody else on
+# a sync branch are left alone.
 
 set -euo pipefail
 
 PLAN_DIR="${1:?usage: open-sync-prs.sh PLAN_DIR}"
 BASE_BRANCH="${BASE_BRANCH:-main}"
 BRANCH_PREFIX="values-sync"
-BOT_NAME="github-actions[bot]"
-BOT_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+BOT_NAME="${BOT_NAME:?the git user name of the bot}"
+BOT_EMAIL="${BOT_EMAIL:?the git e-mail of the bot}"
 
 BODY_FILE="$(mktemp)"
 trap 'rm -f "${BODY_FILE}"' EXIT

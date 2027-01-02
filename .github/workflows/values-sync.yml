@@ -7,9 +7,11 @@ name: Sync chart values
 # It only proposes: the review of the customizations and of new upstream keys stays
 # manual (skill chart-values-sync).
 #
-# Needs the repository setting "Allow GitHub Actions to create and approve pull
-# requests". The checks of a pull request opened with the job token wait for
-# "Approve workflows to run".
+# The pull requests are opened by a GitHub App, because the checks of one opened
+# with the job token would wait for a manual approval. The app is installed on this
+# repository only, with read and write access to contents and pull requests. Its
+# client ID is the variable VALUES_SYNC_CLIENT_ID, its key the secret
+# VALUES_SYNC_PRIVATE_KEY.
 
 on:
   push:
@@ -38,8 +40,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
-      contents: write
-      pull-requests: write
+      contents: read
     env:
       SKILL_DIR: .claude/skills/chart-values-sync
       # Untracked folders in the clone: the cache action refuses paths with `..`
@@ -108,11 +109,25 @@ jobs:
 
       # Also after a failed plan step: one broken app must not hold back the others.
       # The run still ends red, and GitHub mails the owner.
-      - name: Open the pull requests
+      # Created only now, so no step that handles third-party charts can see it.
+      - name: Get the app's token
+        id: app
         if: ${{ !cancelled() && steps.plan.outcome != 'skipped' }}
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ vars.VALUES_SYNC_CLIENT_ID }}
+          private-key: ${{ secrets.VALUES_SYNC_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - name: Open the pull requests
+        if: ${{ !cancelled() && steps.app.outcome == 'success' }}
         env:
-          GH_TOKEN: ${{ github.token }}
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          BOT_NAME: ${{ steps.app.outputs.app-slug }}[bot]
         run: |
           set -euo pipefail
           gh auth setup-git
+          BOT_ID="$(gh api "users/${BOT_NAME}" --jq .id)"
+          export BOT_EMAIL="${BOT_ID}+${BOT_NAME}@users.noreply.github.com"
           bash "${SKILL_DIR}/scripts/open-sync-prs.sh" "${PLAN_DIR}"

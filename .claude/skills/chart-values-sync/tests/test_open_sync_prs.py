@@ -57,7 +57,8 @@ class OpenSyncPrs(unittest.TestCase):
         os.chmod(gh_path, 0o755)
         self.state = os.path.join(self.root, "prs.json")
         self.env = dict(os.environ, PATH=os.path.join(self.root, "bin") + os.pathsep + os.environ["PATH"],
-                        GH_STATE=self.state, GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
+                        GH_STATE=self.state, BOT_NAME="sync-app[bot]",
+                        BOT_EMAIL="1+sync-app[bot]@users.noreply.github.com", GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_SYSTEM=os.devnull)
         subprocess.run(["git", "init", "-q", "--bare", "-b", "main", self.remote], check=True, env=self.env)
         subprocess.run(["git", "clone", "-q", self.remote, self.clone], check=True, env=self.env, stderr=subprocess.DEVNULL)
         self.git("switch", "-q", "-c", "main")
@@ -112,6 +113,9 @@ class OpenSyncPrs(unittest.TestCase):
         self.assertEqual(pr["body"].rstrip("\n"), "Body\n`x` $(y)")
         self.assertEqual(self.remote_file(), "replicas: 1\nport: 1\n")
         self.assertEqual(self.remote_file("main"), "replicas: 1\n")
+        author = subprocess.run(["git", "-C", self.remote, "log", "-1", "--format=%an <%ae>", BRANCH], check=True,
+                                env=self.env, capture_output=True, text=True).stdout.strip()
+        self.assertEqual(author, "sync-app[bot] <1+sync-app[bot]@users.noreply.github.com>")
 
     def test_sync_that_needs_a_look_is_a_draft(self):
         self.plan(status="attention")
