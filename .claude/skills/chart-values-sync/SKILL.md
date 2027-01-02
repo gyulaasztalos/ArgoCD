@@ -34,7 +34,7 @@ what the owner changed.
 
 ## The tool
 
-`scripts/cvs.py` (Python stdlib + `yq`, `helm`, `git`, `kubectl`). Put its cache in the
+`scripts/cvs.py` (Python stdlib + `yq`, `helm`, `git`; `kubectl` where a cluster is reachable). Put its cache in the
 session scratchpad: `export CVS_WORK=<scratchpad>/cvs`. The first run of an app pulls up to
 40 chart versions from its git history, so it takes a minute or two; later runs are cached.
 
@@ -45,7 +45,27 @@ python3 -I ${CVS} analyze <app> [--chart C]     # base version, customizations, 
 python3 -I ${CVS} merge   <app> [--chart C] --write   # rewrite values.yaml from upstream + customizations
 python3 -I ${CVS} verify  <app> [--chart C]     # git HEAD vs working tree: render + customizations
 python3 -I ${CVS} render-diff <app> --from <old> --to <new> [--from-values <git-ref>]
+python3 -I ${CVS} sync [<app>...] --out <dir>    # what CI runs; changes nothing in the repo
 ```
+
+`config.json` holds the per-app modes (`trimmed`) and what to render with when no cluster is
+reachable: the k3s version comes from the Ansible vars, the API list is refreshed with
+`cvs.py api-versions --write` after installing something that brings new CRDs.
+
+### The CI job
+
+`.github/workflows/values-sync.yml` runs `cvs.py sync` for the apps whose chart version changed
+on `main` (all apps every Saturday), and `scripts/open-sync-prs.sh` opens one PR per drifted
+file (`values-sync/<app>-<chart>`). So step 1 below is usually waiting as a PR; **the review
+stays manual**. Good to know when one of these PRs looks odd:
+
+- It applies only what changed upstream between the base and the target version. Deliberate
+  edits (a shortened comment, a key left out) stay, unless upstream changed the same lines.
+- A draft needs a look first; its text says why.
+- Closing a PR without merging means no: it comes back only with the next chart version.
+- A branch somebody else committed to is never overwritten.
+- A failed chart download fails the run. It is never treated as "nothing to do", because a
+  missing base version would make old defaults look like customizations.
 
 How it works, so its output can be trusted and its gaps known:
 
@@ -158,8 +178,8 @@ Update it as each step lands.
 
 ## Tests
 
-`tests/` holds offline fixture tests for the merge (no helm, cluster or network; needs `yq`
-and `git`), run in CI by `.github/workflows/chart-values-sync-tests.yml` on every change
+`tests/` holds offline tests (no helm, cluster or network; needs `yq` and `git`): fixtures for
+the merge, unit tests for the sync, and the PR script against a local git remote. Run in CI by `.github/workflows/chart-values-sync-tests.yml` on every change
 under this skill:
 
 ```bash

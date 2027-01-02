@@ -23,5 +23,7 @@ jobs:
           yq --version
       - name: Compile cvs.py
         run: python3 -m py_compile .claude/skills/chart-values-sync/scripts/cvs.py
-      - name: Run the merge fixture tests
+      - name: Check the PR script
+        run: shellcheck .claude/skills/chart-values-sync/scripts/open-sync-prs.sh
+      - name: Run the tests
         run: python3 -m unittest discover -v -s .claude/skills/chart-values-sync/tests

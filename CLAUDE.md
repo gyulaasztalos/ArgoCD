@@ -70,6 +70,8 @@ kubectl get secret -n kube-system -l sealedsecrets.bitnami.com/sealed-secrets-ke
 
 Auto-updates `targetRevision` and image tags. Minor/patch: auto-merged weekdays 05:00–16:00 + weekends (Europe/Budapest). Major: PR only, except GitHub Actions, which auto-merge too.
 
+Renovate bumps a chart but not its `values.yaml`. `.github/workflows/values-sync.yml` opens a PR that syncs the file with the new chart version; its checks start with "Approve workflows to run". Reviewing the customizations stays manual (skill `chart-values-sync`).
+
 ## Conventions
 
 ### ExternalSecret `secretKey` names use underscores

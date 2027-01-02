@@ -15,6 +15,9 @@ Subcommands (run with `python3 -I cvs.py <cmd> --help`):
   verify  APP [--chart C]     compare the old file (git HEAD) and the new one (working
                               tree): customizations kept, render on the target chart
                               unchanged
+  sync [APP...] --out DIR     for CI: for every app whose chart version moved past its values
+                              file, write the synced file and a PR text to DIR; touches nothing else
+  api-versions [--write]      the live cluster's API list, which CI renders with (config.json)
   render-diff APP --from V1 --to V2 [--from-values REF]
                               rendered diff of an upgrade (old chart + old values vs new
                               chart + new values), e.g. before merging a major bump
@@ -25,19 +28,29 @@ Charts come from `helm pull` (classic repos and OCI) and are cached in the work 
 
 import argparse
 import difflib
+import hashlib
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tarfile
 import tempfile
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 REPO_ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True,
                            text=True, check=True).stdout.strip()
 WORK_ROOT = os.environ.get("CVS_WORK") or os.path.join(tempfile.gettempdir(), "chart-values-sync")
+CONFIG_PATH = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "config.json")
+PULL_ATTEMPTS = 4              # tries per chart download
+PULL_RETRY_WAIT = 5            # seconds before the second try, doubled for each further one
+PULL_WORKERS = 6               # chart downloads at the same time
 EMPTY_VALUES = ("", None, {}, [])
 IMAGE_TAG_KEYS = ("tag", "digest")
+# helm's answers for a version that is not there: classic repos, then OCI registries.
+VERSION_GONE_RE = re.compile(r"not found in .* repository|no chart version found|manifest unknown|: not found$")
 UPSTREAM_ANNOTATION_RE = re.compile(r"^##\s*@(param|section|skip|extra)\b")
 COMMENTED_KEY_RE = re.compile(r"^\s*#\s*(?P<key>[A-Za-z0-9_.\-/]+)\s*:(?:\s+(?P<value>.*))?$")
 
@@ -47,9 +60,16 @@ NOISE_LABELS = ("helm.sh/chart", "app.kubernetes.io/version", "chart", "heritage
 
 # --------------------------------------------------------------------------- helpers
 
+class ChartVersionGone(RuntimeError):
+    """The repository no longer offers this chart version (as opposed to a failed download)."""
+
+
 def run(cmd, check=True, input_text=None):
     """Run a command, return stdout. Raise with stderr on failure."""
-    proc = subprocess.run(cmd, capture_output=True, text=True, input=input_text)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, input=input_text)
+    except FileNotFoundError as error:
+        raise RuntimeError(f"{cmd[0]} is not installed") from error
     if check and proc.returncode != 0:
         raise RuntimeError(f"{' '.join(cmd)}\n{proc.stderr.strip()}")
     return proc.stdout
@@ -79,6 +99,11 @@ def git_show(ref, path):
 def read(path):
     with open(path) as handle:
         return handle.read()
+
+
+def load_config():
+    """config.json: per-app modes and what to render with when no cluster is reachable."""
+    return json.loads(read(CONFIG_PATH))
 
 
 def fmt_path(path):
@@ -162,20 +187,60 @@ def pick_chart(app, wanted):
 # ------------------------------------------------------------------- chart download
 
 def chart_dir(chart, version):
-    """helm pull the chart version once into the cache; return the unpacked dir."""
+    """The unpacked chart, downloaded once into the cache. The download lands in a temporary
+    folder and is moved into place when complete, so the cache never holds half a chart; a
+    cached folder without its two main files (an interrupted cleanup) is downloaded again."""
     target = os.path.join(WORK_ROOT, "charts", chart.name, version)
     unpacked = os.path.join(target, chart.name)
-    if os.path.isdir(unpacked):
+    if all(os.path.isfile(os.path.join(unpacked, name)) for name in ("Chart.yaml", "values.yaml")):
         return unpacked
-    os.makedirs(target, exist_ok=True)
+    os.makedirs(os.path.join(WORK_ROOT, "charts", chart.name), exist_ok=True)
+    partial = tempfile.mkdtemp(prefix=".partial-", dir=os.path.join(WORK_ROOT, "charts", chart.name))
+    try:
+        pull_chart(chart, version, partial)
+        if os.path.isdir(target):
+            shutil.rmtree(target)
+        os.replace(partial, target)
+    finally:
+        shutil.rmtree(partial, ignore_errors=True)
+    return unpacked
+
+
+def pull_chart(chart, version, destination):
+    """helm pull with retries. A version the repository doesn't have is not retried."""
     if "://" in chart.repo and not chart.repo.startswith("oci://"):
         cmd = ["helm", "pull", chart.name, "--repo", chart.repo, "--version", version]
     else:
         # ArgoCD writes OCI repos without the scheme (registry-1.docker.io/bitnamicharts).
         repo = chart.repo if chart.repo.startswith("oci://") else f"oci://{chart.repo}"
         cmd = ["helm", "pull", f"{repo.rstrip('/')}/{chart.name}", "--version", version]
-    run(cmd + ["--untar", "--untardir", target])
-    return unpacked
+    wait = PULL_RETRY_WAIT
+    for attempt in range(1, PULL_ATTEMPTS + 1):
+        try:
+            run(cmd + ["--untar", "--untardir", destination])
+            return
+        except RuntimeError as error:
+            message = str(error).splitlines()[-1]
+            if VERSION_GONE_RE.search(message):
+                raise ChartVersionGone(f"{chart.name} {version}: {message}") from error
+            if attempt == PULL_ATTEMPTS:
+                raise RuntimeError(f"{chart.name} {version}: download failed {PULL_ATTEMPTS} times: {message}") from error
+            print(f"{chart.name} {version}: download failed (try {attempt}): {message}", file=sys.stderr)
+            shutil.rmtree(destination, ignore_errors=True)
+            os.makedirs(destination, exist_ok=True)
+            time.sleep(wait)
+            wait *= 2
+
+
+def prefetch(chart, versions):
+    """Download several versions at the same time. Errors surface later, where each is used."""
+    def fetch(version):
+        try:
+            chart_dir(chart, version)
+        except RuntimeError:
+            pass
+    with ThreadPoolExecutor(PULL_WORKERS) as pool:
+        list(pool.map(fetch, versions))
 
 
 def upstream_values_text(chart, version):
@@ -256,6 +321,10 @@ def map_paths(flat):
 
 def history_versions(chart, limit=40):
     """Chart versions the app pinned in git history, newest first (base candidates)."""
+    if run(["git", "-C", REPO_ROOT, "rev-parse", "--is-shallow-repository"]).strip() == "true":
+        # Without history the pinned version is the only candidate, so every file would
+        # look already synced.
+        raise RuntimeError("the git clone is shallow: fetch the full history first")
     versions = []
     for version_file, version_expr in chart.version_sources:
         commits = run(["git", "-C", REPO_ROOT, "log", "--format=%H", "-n", "400", "--",
@@ -637,7 +706,8 @@ _CLUSTER = {}
 
 
 def cluster_info():
-    """kube version + API versions of the live cluster, as ArgoCD passes them to helm."""
+    """kube version + API versions as ArgoCD passes them to helm: from the live cluster (cached),
+    else from config.json. Only a live answer is cached."""
     if _CLUSTER:
         return _CLUSTER
     cache = os.path.join(WORK_ROOT, "cluster.json")
@@ -649,12 +719,26 @@ def cluster_info():
         version = version.split("+")[0].lstrip("v")
         apis = run(["kubectl", "api-versions"]).split()
     except (RuntimeError, KeyError, json.JSONDecodeError):
-        version, apis = "", []
+        _CLUSTER.update(offline_cluster_info())
+        return _CLUSTER
     _CLUSTER.update({"kube_version": version, "api_versions": apis})
     os.makedirs(WORK_ROOT, exist_ok=True)
     with open(cache, "w") as handle:
         json.dump(_CLUSTER, handle)
     return _CLUSTER
+
+
+def offline_cluster_info():
+    """The k3s version Renovate tracks in the Ansible vars, and the API list in config.json
+    (refresh it with `cvs.py api-versions --write`)."""
+    config = load_config()
+    source = config["kube_version_from"]
+    match = re.search(rf"^{re.escape(source['key'])}:\s*v?([0-9.]+)", read(os.path.join(REPO_ROOT, source["file"])), re.M)
+    if not match:
+        raise RuntimeError(f"no {source['key']} in {source['file']}")
+    print(f"no cluster reachable: rendering for Kubernetes {match.group(1)} with the API list of config.json",
+          file=sys.stderr)
+    return {"kube_version": match.group(1), "api_versions": config["api_versions"]}
 
 
 def render(chart, version, values_text):
@@ -690,14 +774,26 @@ def scrub(doc):
     return doc
 
 
+def redact(doc):
+    """A Secret with its values replaced by a hash: a diff shows that one changed, not what it is."""
+    if doc.get("kind") != "Secret":
+        return doc
+    out = dict(doc)
+    for field in ("data", "stringData"):
+        if isinstance(out.get(field), dict):
+            out[field] = {key: "sha256:" + hashlib.sha256(str(value).encode()).hexdigest()[:12]
+                          for key, value in out[field].items()}
+    return out
+
+
 def doc_key(doc):
     meta = doc.get("metadata") or {}
     return (doc.get("kind", "?"), meta.get("namespace", ""), meta.get("name", "?"))
 
 
 def diff_renders(old_docs, new_docs, max_lines=400):
-    old = {doc_key(doc): scrub(doc) for doc in old_docs}
-    new = {doc_key(doc): scrub(doc) for doc in new_docs}
+    old = {doc_key(doc): redact(scrub(doc)) for doc in old_docs}
+    new = {doc_key(doc): redact(scrub(doc)) for doc in new_docs}
     report = []
     for key in sorted(set(old) - set(new)):
         report.append(f"REMOVED  {key[0]} {key[1]}/{key[2]}")
@@ -726,19 +822,29 @@ def analyze_chart(chart, values_text, target_version):
     target = upstream_flat(chart, target_version)
 
     # The base is the version whose upstream file explains the owner's file with the
-    # fewest customizations.
+    # fewest customizations; ties go to the version the file holds most keys of, then most
+    # lines of. A version the repository dropped is skipped, but a failed download is an
+    # error: without the real base another version would win and defaults pass as customizations.
+    my_lines = {line.strip() for line in values_text.splitlines()}
     scores = []
-    for version in history_versions(chart):
+    text_match = {}
+    versions = history_versions(chart)
+    prefetch(chart, versions)
+    for version in versions:
         try:
             upstream = upstream_flat(chart, version)
-        except RuntimeError as error:
+        except ChartVersionGone as error:
             scores.append((version, None, str(error).splitlines()[-1]))
             continue
         own = parent_flat(chart, version)
         present = sum(1 for path in own if path in mine) / max(len(own), 1)
+        upstream_lines = [line.strip() for line in upstream_values_text(chart, version).splitlines()]
+        text_match[version] = sum(line in my_lines for line in upstream_lines) / max(len(upstream_lines), 1)
         scores.append((version, len(customizations(mine, upstream)), present))
     valid = [item for item in scores if item[1] is not None]
-    base_version = min(valid, key=lambda item: (item[1], -item[2]))[0]
+    if not valid:
+        raise RuntimeError(f"{chart.name}: none of the pinned versions can be downloaded")
+    base_version = min(valid, key=lambda item: (item[1], -item[2], -text_match[item[0]]))[0]
     base = upstream_flat(chart, base_version)
 
     custom = customizations(mine, base)
@@ -1190,6 +1296,204 @@ def check_merge(values_text, merged, result, chart):
     return problems
 
 
+# ------------------------------------------------------------------ unattended sync
+
+SAFE_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._+-]*$")
+BODY_LINE_LIMIT = 240          # characters per line in a PR body
+BODY_BLOCK_LIMIT = 150         # lines per block in a PR body
+BODY_LIMIT = 60000             # GitHub refuses bodies over 65536 characters
+
+
+def three_way(mine, base, target):
+    """Apply what changed from base to target onto mine (git merge-file). Returns the merged
+    text, or None when a change touches lines the owner edited."""
+    with tempfile.TemporaryDirectory() as folder:
+        paths = []
+        for name, text in (("mine", mine), ("base", base), ("target", target)):
+            paths.append(os.path.join(folder, name))
+            with open(paths[-1], "w") as handle:
+                handle.write(text)
+        proc = subprocess.run(["git", "merge-file", "-p", *paths], capture_output=True, text=True)
+    return proc.stdout if proc.returncode == 0 else None
+
+
+def lost_comments(values_text, merged, result):
+    """Lines of the owner's own comments that are not in the merged file any more."""
+    have = {line.strip() for line in merged.splitlines()}
+    return [text for _number, text in result["custom_comments"] if text not in have]
+
+
+def same_except_owner_edits(merged, canonical, mine, base_merge):
+    """True when the merged values equal the canonical merge, apart from keys where the owner's
+    file already differed from a fresh merge of its own base version."""
+    got, want, own, fresh = (flatten(yaml_to_obj(text)) for text in (merged, canonical, mine, base_merge))
+    for path in set(got) | set(want):
+        value = got.get(path, "<absent>")
+        if value == want.get(path, "<absent>"):
+            continue
+        if value != own.get(path, "<absent>") or value == fresh.get(path, "<absent>"):
+            return False
+    return True
+
+
+def sync_chart(chart, values_text, trimmed):
+    """Plan the sync of one values file without touching it. The canonical merge rewrites the
+    whole file from upstream, which would also undo small deliberate edits (a shortened
+    comment, a key left out). So only the difference between the canonical merges for the base
+    and the target version is applied; the canonical merge itself is used where that fails."""
+    result = analyze_chart(chart, values_text, chart.version)
+    plan = {"app": chart.app, "chart": chart.name, "version": chart.version, "base": result["base"],
+            "values_path": chart.values_path, "status": "in-sync"}
+    if result["base"] == chart.version:
+        return plan, None
+    canonical, notes = merged_text(chart, values_text, result, trimmed=trimmed)
+    base_result = analyze_chart(chart, values_text, result["base"])
+    base_merge, _notes = merged_text(chart, values_text, base_result, trimmed=trimmed)
+
+    attention = []
+    merged = three_way(values_text, base_merge, canonical)
+    if merged is None or not same_except_owner_edits(merged, canonical, values_text, base_merge):
+        merged = canonical
+        if base_merge != values_text:
+            attention.append("An upstream change touches lines you edited by hand, so those edits were "
+                             "replaced by upstream's text. Check the diff for them.")
+    if merged == values_text:
+        return plan, None
+
+    problems = check_merge(values_text, merged, result, chart)
+    lost = lost_comments(values_text, merged, result)
+    stale = result["rows"]["stale"]
+    removed = [row for row in result["rows"]["conflict"] if row[2] == "<removed>"]
+    manual = [note for note in notes if ": manual" in note or ": appended" in note]
+    for title, lines in (
+            ("The merge did not carry these customizations over as planned:", problems),
+            ("These keys are gone upstream and no template reads them, so they were dropped:",
+             [f"{fmt_path(path)} = {short(value)}" for path, value, _ in stale]),
+            ("You customized these keys, and upstream removed them:",
+             [f"{fmt_path(path)} = {short(value)}" for path, _old, _new, value in removed]),
+            ("These comments of yours found no place in the new file:", lost),
+            ("These keys need placing by hand:", manual)):
+        if lines:
+            attention.append((title, lines))
+
+    plan["render"], plan["render_diff"] = "identical", []
+    try:
+        old_docs = render(chart, chart.version, values_text)
+        # A chart that generates passwords or certificates renders differently every time.
+        again = render(chart, chart.version, values_text)
+        random = {line.split(None, 1)[1] for line in diff_renders(old_docs, again)[0]}
+        report, body = diff_renders([doc for doc in old_docs if "{} {}/{}".format(*doc_key(doc)) not in random],
+                                    [doc for doc in render(chart, chart.version, merged)
+                                     if "{} {}/{}".format(*doc_key(doc)) not in random])
+        if report:
+            plan["render"], plan["render_diff"] = "changed", report + [""] + body
+        if random:
+            attention.append(("These objects render differently every time, so they were not compared:", sorted(random)))
+    except RuntimeError as error:
+        plan["render"] = "failed"
+        attention.append(("The chart does not render with this file:", str(error).splitlines()[-3:]))
+
+    plan["changed_defaults"] = [
+        f"{fmt_path(path)}: {short(old, 60)} -> {short(new, 60)}"
+        for path, old, new in result["default_changes"] if "<absent>" not in (old, new)]
+    plan["changed_defaults"] += [
+        f"{fmt_path(path)}: {short(old, 40)} -> {short(new, 40)} (yours: {short(value, 40)})"
+        for path, old, new, value in result["rows"]["conflict"] if new != "<removed>"]
+    plan["new_keys"] = new_key_lines(chart, result)
+    plan["status"] = "attention" if attention else "ready"
+    plan["title"] = f"{chart.app}: sync values.yaml with {chart.name} {chart.version}"
+    plan["body"] = pr_body(plan, attention)
+    return plan, merged
+
+
+def code_block(lines):
+    """A fenced block nothing can break out of: chart text is untrusted, and outside a fence an
+    `@name` would notify people and `#1` would link issues."""
+    lines = [line[:BODY_LINE_LIMIT] for line in lines]
+    if len(lines) > BODY_BLOCK_LIMIT:
+        lines = lines[:BODY_BLOCK_LIMIT] + [f"... {len(lines) - BODY_BLOCK_LIMIT} more lines"]
+    longest = max([len(ticks) for line in lines for ticks in re.findall(r"`+", line)] + [2])
+    fence = "`" * (longest + 1)
+    return [fence, *lines, fence]
+
+
+def pr_body(plan, attention):
+    """The PR text: what the sync does to the cluster, then the details folded away."""
+    effect = {"identical": "The render is identical, so merging changes nothing in the cluster.",
+              "changed": "**Merging changes the cluster:** upstream changed defaults your file had frozen.",
+              "failed": "**The render could not be checked.**"}[plan["render"]]
+    out = [f"Brings `{plan['values_path']}` from {plan['base']} to {plan['version']}, customizations kept. {effect}", ""]
+    if attention:
+        out += ["### Check before merging", ""]
+        for item in attention:
+            if isinstance(item, str):
+                out += [item, ""]
+            else:
+                out += [item[0], "", *code_block(item[1]), ""]
+    for title, lines in (("Changes in the cluster", plan["render_diff"]),
+                         ("Changed upstream defaults", plan["changed_defaults"]),
+                         ("New upstream keys", plan["new_keys"])):
+        if lines:
+            out += [f"<details><summary>{title}</summary>", "", *code_block(lines), "", "</details>", ""]
+    text = "\n".join(out)
+    if len(text) > BODY_LIMIT:
+        text = "\n".join(out[:2] + ["The details are too long for a PR. See the workflow run's log."])
+    return text
+
+
+def cmd_sync(args):
+    """For CI: plan the sync of every chart of the given apps (default: all), write the merged
+    files and one JSON plan each to --out. One failing app doesn't stop the others."""
+    config = load_config()
+    apps = args.apps or all_apps()
+    os.makedirs(args.out, exist_ok=True)
+    failed = []
+    for app in apps:
+        try:
+            for chart in load_charts(app):
+                if not all(SAFE_NAME_RE.match(name) for name in (chart.app, chart.name, chart.version)):
+                    raise RuntimeError(f"unexpected characters in {chart!r}")
+                values_text = values_source(chart, None)
+                plan, merged = sync_chart(chart, values_text, app in config["trimmed"])
+                name = os.path.join(args.out, f"{app}--{chart.name}")
+                if merged is not None:
+                    with open(f"{name}.yaml", "w") as handle:
+                        handle.write(merged)
+                with open(f"{name}.json", "w") as handle:
+                    json.dump(plan, handle, indent=1)
+                print(f"{app}/{chart.name}: {plan['base']} -> {plan['version']} {plan['status']}"
+                      + (f", render {plan['render']}" if merged is not None else ""))
+                if merged is not None:
+                    print("\n".join("    " + line for line in plan["body"].splitlines()))
+        except (RuntimeError, OSError, KeyError, ValueError) as error:
+            failed.append(app)
+            print(f"{app}: FAILED: {error}", file=sys.stderr)
+    if failed:
+        sys.exit(f"error: {len(failed)} of {len(apps)} apps failed: {', '.join(failed)}")
+
+
+def all_apps():
+    """Every app with an upstream chart and a values file."""
+    out = []
+    for app in sorted(os.listdir(os.path.join(REPO_ROOT, "apps"))):
+        if os.path.isfile(os.path.join(REPO_ROOT, "apps", app, "application.yaml")) and load_charts(app):
+            out.append(app)
+    return out
+
+
+def cmd_api_versions(args):
+    """The live cluster's API list, which CI renders with."""
+    apis = sorted(run(["kubectl", "api-versions"]).split())
+    if not args.write:
+        print("\n".join(apis))
+        return
+    config = load_config()
+    config["api_versions"] = apis
+    with open(CONFIG_PATH, "w") as handle:
+        handle.write(json.dumps(config, indent=2) + "\n")
+    print(f"{len(apis)} API versions written to {CONFIG_PATH}")
+
+
 # ---------------------------------------------------------------------- commands
 
 def cmd_charts(args):
@@ -1222,29 +1526,34 @@ def cmd_new_keys(args):
     for chart in pick_chart(args.app, args.chart):
         values_text = values_source(chart, args.values_ref)
         result = analyze_chart(chart, values_text, args.target or chart.version)
-        added = [path for path, old, _new in result["default_changes"] if old == "<absent>"]
-        lines = upstream_values_text(chart, result["target"]).splitlines()
-        nodes = index_nodes(lines)
-        target = upstream_flat(chart, result["target"])
-        print(f"## {chart.name}: {len(added)} keys new in {result['target']} since {result['base']}")
-        shown = set()
-        for path in sorted(added, key=fmt_path):
-            # Report a whole new map once, at its topmost new ancestor.
-            top = path
-            for depth in range(1, len(path)):
-                if path[:depth] in nodes and all(other[:depth] != path[:depth] or other in added
-                                                  for other in target if other[:depth] == path[:depth]):
-                    top = path[:depth]
-                    break
-            if top in shown:
-                continue
-            shown.add(top)
-            node = nodes.get(top)
-            value = target.get(top, "{...}") if top == path else "{...}"
-            text = doc_comment(lines, node) if node else ""
-            print(f"  {fmt_path(top)} = {short(value, 50)}")
-            if text:
-                print(f"      {text[:220]}")
+        lines = new_key_lines(chart, result)
+        print(f"## {chart.name}: keys new in {result['target']} since {result['base']}")
+        print("\n".join("  " + line for line in lines) if lines else "  none")
+
+
+def new_key_lines(chart, result):
+    """The new keys with their upstream doc text, a whole new map once at its topmost new key."""
+    added = {path for path, old, _new in result["default_changes"] if old == "<absent>"}
+    lines = upstream_values_text(chart, result["target"]).splitlines()
+    nodes = index_nodes(lines)
+    target = upstream_flat(chart, result["target"])
+    out = []
+    shown = set()
+    for path in sorted(added, key=fmt_path):
+        top = path
+        for depth in range(1, len(path)):
+            if path[:depth] in nodes and all(other in added for other in target if other[:depth] == path[:depth]):
+                top = path[:depth]
+                break
+        if top in shown:
+            continue
+        shown.add(top)
+        node = nodes.get(top)
+        out.append(f"{fmt_path(top)} = {short(target[path], 50) if top == path else '{...}'}")
+        text = doc_comment(lines, node) if node else ""
+        if text:
+            out.append(f"    {text[:220]}")
+    return out
 
 
 def cmd_analyze(args):
@@ -1254,21 +1563,26 @@ def cmd_analyze(args):
 
 
 def cmd_merge(args):
+    """Exit code 1 when the merged file doesn't carry the customizations exactly."""
+    clean = True
+    trimmed = args.trimmed or args.app in load_config()["trimmed"]
     for chart in pick_chart(args.app, args.chart):
         values_text = values_source(chart, args.values_ref)
         result = analyze_chart(chart, values_text, args.target or chart.version)
-        merged, notes = merged_text(chart, values_text, result, trimmed=args.trimmed)
-        if args.write:
+        merged, notes = merged_text(chart, values_text, result, trimmed=trimmed)
+        try:
+            problems = check_merge(values_text, merged, result, chart)
+            parses = True
+        except RuntimeError as error:
+            problems = [f"merged file does not parse: {str(error).splitlines()[-1]}"]
+            parses = False
+        if args.write and parses:
             destination = os.path.join(REPO_ROOT, chart.values_path)
         else:
             destination = os.path.join(WORK_ROOT, chart.app, f"{chart.name}-merged.yaml")
             os.makedirs(os.path.dirname(destination), exist_ok=True)
         with open(destination, "w") as handle:
             handle.write(merged)
-        try:
-            problems = check_merge(values_text, merged, result, chart)
-        except RuntimeError as error:
-            problems = [f"merged file does not parse: {str(error).splitlines()[-1]}"]
         print(f"{chart.name}: base {result['base']} -> target {result['target']}, "
               f"{len(result['rows']['apply'])} customizations, written to {destination}")
         for note in notes:
@@ -1277,6 +1591,9 @@ def cmd_merge(args):
             print(f"  CHECK {problem}")
         if not problems:
             print("  customizations of the merged file match the plan exactly")
+        clean = clean and not problems
+    if not clean:
+        sys.exit(1)
 
 
 def cmd_verify(args):
@@ -1342,7 +1659,8 @@ def main():
         if name == "merge":
             item.add_argument("--write", action="store_true", help="overwrite the values file in the repo")
             item.add_argument("--trimmed", action="store_true",
-                              help="the owner keeps only part of the chart's values: leave out what the file doesn't have")
+                              help="the owner keeps only part of the chart's values: leave out what the file "
+                                   "doesn't have (always on for the apps listed in config.json)")
     item = common("new-keys", cmd_new_keys, "keys upstream added since the base, with their docs")
     item.add_argument("--target", help="chart version to compare (default: the pinned one)")
     item.add_argument("--values-ref", help="the pre-sync values file (e.g. <sync commit>^), which sets the base")
@@ -1353,6 +1671,14 @@ def main():
     item.add_argument("--from", dest="from_version", required=True)
     item.add_argument("--to", dest="to_version", required=True)
     item.add_argument("--from-values", help="git ref of the old values file (default: working tree)")
+
+    item = sub.add_parser("sync", help="for CI: plan the sync of several apps, write files and PR texts to --out")
+    item.add_argument("apps", nargs="*", help="default: every app with an upstream chart")
+    item.add_argument("--out", required=True)
+    item.set_defaults(func=cmd_sync)
+    item = sub.add_parser("api-versions", help="the live cluster's API list, for config.json")
+    item.add_argument("--write", action="store_true")
+    item.set_defaults(func=cmd_api_versions)
 
     args = parser.parse_args()
     os.makedirs(WORK_ROOT, exist_ok=True)

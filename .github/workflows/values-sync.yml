@@ -1,0 +1,118 @@
+name: Sync chart values
+
+# Renovate bumps a chart's version but not the app's values.yaml, which is a copy of
+# the chart's own file with the owner's customizations. After such a bump this job
+# opens a pull request that brings the file back in line.
+#
+# It only proposes: the review of the customizations and of new upstream keys stays
+# manual (skill chart-values-sync).
+#
+# Needs the repository setting "Allow GitHub Actions to create and approve pull
+# requests". The checks of a pull request opened with the job token wait for
+# "Approve workflows to run".
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/*/application.yaml"
+      - "apps/*/kustomization.yaml"
+  # Catches what a failed run left behind
+  schedule:
+    - cron: "17 5 * * 6"
+  workflow_dispatch:
+    inputs:
+      app:
+        description: "One app (empty: all)"
+        required: false
+        default: ""
+
+permissions: {}
+
+# Two runs would fight over the same branches
+concurrency:
+  group: values-sync
+
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: write
+      pull-requests: write
+    env:
+      SKILL_DIR: .claude/skills/chart-values-sync
+      # Untracked folders in the clone: the cache action refuses paths with `..`
+      CVS_WORK: ${{ github.workspace }}/.values-sync/work
+      PLAN_DIR: ${{ github.workspace }}/.values-sync/plans
+    steps:
+      # The full history is needed: the versions an app pinned before are the
+      # candidates for the one its values file was last synced to.
+      # No credentials here, because the next steps work with third-party charts.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Show tool versions
+        run: |
+          python3 --version
+          helm version --short
+          yq --version
+          gh --version
+
+      # A published chart version never changes, so old downloads stay valid
+      - name: Cache downloaded charts
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.CVS_WORK }}/charts
+          key: charts-${{ hashFiles('apps/*/application.yaml', 'apps/*/kustomization.yaml') }}
+          restore-keys: charts-
+
+      - name: Pick the apps
+        id: pick
+        env:
+          EVENT: ${{ github.event_name }}
+          BEFORE: ${{ github.event.before }}
+          WANTED_APP: ${{ inputs.app }}
+        run: |
+          set -euo pipefail
+          APPS="${WANTED_APP}"
+          if [ "${EVENT}" = "push" ]
+          then
+            # Apps whose chart files changed in this push. If the previous commit is
+            # unknown (rewritten history), the list stays empty and all apps are checked.
+            if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null
+            then
+              APPS="$(git diff --name-only --diff-filter=d "${BEFORE}" HEAD -- 'apps/*/application.yaml' 'apps/*/kustomization.yaml' \
+                | cut -d/ -f2 | sort -u | tr '\n' ' ')"
+              if [ -z "${APPS}" ]
+              then
+                echo "No app left to check"
+                echo "skip=true" >> "${GITHUB_OUTPUT}"
+              fi
+            fi
+          fi
+          echo "Apps: ${APPS:-all}"
+          echo "apps=${APPS}" >> "${GITHUB_OUTPUT}"
+
+      - name: Plan the syncs
+        id: plan
+        if: steps.pick.outputs.skip != 'true'
+        env:
+          APPS: ${{ steps.pick.outputs.apps }}
+        run: |
+          set -euo pipefail
+          read -r -a APP_LIST <<< "${APPS}"
+          python3 -I "${SKILL_DIR}/scripts/cvs.py" sync ${APP_LIST[@]+"${APP_LIST[@]}"} --out "${PLAN_DIR}"
+
+      # Also after a failed plan step: one broken app must not hold back the others.
+      # The run still ends red, and GitHub mails the owner.
+      - name: Open the pull requests
+        if: ${{ !cancelled() && steps.plan.outcome != 'skipped' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh auth setup-git
+          bash "${SKILL_DIR}/scripts/open-sync-prs.sh" "${PLAN_DIR}"
