@@ -19,9 +19,9 @@ namespace: flexget
 # (there is deliberately no Chart.yaml appVersion). Renovate bumps the tag below.
 # -----------------------------------------------------------------------------
 image:
-  repository: linuxserver/flexget
-  # renovate: datasource=docker depName=linuxserver/flexget
-  tag: v3.25.2-ls416
+  repository: ghcr.io/flexget/flexget
+  # renovate: datasource=docker depName=ghcr.io/flexget/flexget
+  tag: 3.25.2
   pullPolicy: IfNotPresent
 
 # -----------------------------------------------------------------------------
@@ -32,9 +32,6 @@ image:
 # multi-attach flaps (the new pod attaches before the old releases). The original
 # manifest was a Deployment with a static PVC; see apps/flexget/MIGRATION-statefulset.md
 # for the one-time, data-preserving cutover.
-#
-# The two kube-linter waivers are preserved from the original: LinuxServer.io
-# images run as root-then-drop via PUID/PGID and need a writable rootfs.
 # -----------------------------------------------------------------------------
 controller:
   type: statefulset
@@ -42,9 +39,6 @@ controller:
   revisionHistoryLimit: 2
   updateStrategy:
     type: RollingUpdate
-  annotations:
-    ignore-check.kube-linter.io/no-read-only-root-fs: "LinuxServer.io images do not require a read-only root filesystem"
-    ignore-check.kube-linter.io/run-as-non-root: "LinuxServer.io images do not require a non-root user"
 
 # Per-replica RWO volume (-> config-flexget-0), mounted at /config. Holds flexget's
 # task database, logs and working files. 350Mi to match the original static PVC.
@@ -70,17 +64,33 @@ serviceAccount:
     create: false
 
 # -----------------------------------------------------------------------------
-# Pod security. Deliberately minimal, matching the original: LinuxServer.io images
-# drop privileges themselves via PUID/PGID (set in the ConfigMap below), so only
-# fsGroup is pinned and the container is NOT forced non-root. This is why the
-# run-as-non-root kube-linter waiver above exists.
+# Pod security. The official image runs as any user with a read-only root
+# filesystem; it only writes to /config and /tmp.
 # -----------------------------------------------------------------------------
 podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
   fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
 
 # Container-level security context.
 securityContext:
   allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+
+# The web-UI password is only settable through the CLI, which stores it in the task
+# database, so it is set before every start.
+command:
+  - sh
+  - -euc
+  - |
+    flexget -c "${FG_CONFIG_FILE}" --logfile "${FG_LOG_FILE}" --loglevel error web passwd "${FG_WEBUI_PASSWORD}"
+    exec flexget -c "${FG_CONFIG_FILE}" --logfile "${FG_LOG_FILE}" --loglevel "${FG_LOG_LEVEL}" daemon start
 
 # Schedule at most one replica per node (default true in the library chart).
 podAntiAffinity: true
@@ -93,7 +103,7 @@ ports:
     name: webui
 
 # -----------------------------------------------------------------------------
-# Configuration. Non-secret env (PUID/PGID/TZ, log + config file paths) from a
+# Configuration. Non-secret env (TZ, log + config file paths) from a
 # generated ConfigMap; the web-UI password comes from the ExternalSecret-created
 # Secret as an individual env var.
 # -----------------------------------------------------------------------------
@@ -109,8 +119,6 @@ env:
 configMaps:
   - name: flexget-config
     data:
-      PUID: "1000"
-      PGID: "1000"
       TZ: "Europe/Budapest"
       FG_LOG_LEVEL: "info"
       FG_LOG_FILE: "/config/flexget.log"
@@ -184,11 +192,15 @@ volumeMounts:
     subPath: config.yml
   - name: config
     mountPath: /config
+  - name: tmp
+    mountPath: /tmp
 
 volumes:
   - name: flexget-secret
     secret:
       secretName: flexget-secret
+  - name: tmp
+    emptyDir: {}
 
 # Init containers (none for this app).
 initContainers: []

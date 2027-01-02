@@ -28,18 +28,17 @@ namespace: apprise
 # image string further down under `extraContainers`.
 # -----------------------------------------------------------------------------
 image:
-  repository: lscr.io/linuxserver/apprise-api
-  # renovate: datasource=docker depName=lscr.io/linuxserver/apprise-api
-  tag: v2.5.0-ls278
+  repository: caronc/apprise
+  # renovate: datasource=docker depName=caronc/apprise
+  tag: 2.5.0
   pullPolicy: IfNotPresent
 
 # -----------------------------------------------------------------------------
 # Controller. Stateless — everything it holds is in emptyDirs, config comes from
 # a Secret and a ConfigMap — so a plain Deployment.
 #
-# The three kube-linter waivers are preserved verbatim from the original
-# manifest. `latest-tag` is needed because the mailrise sidecar is pinned to
-# :latest upstream (see extraContainers below).
+# The `latest-tag` kube-linter waiver is needed because the mailrise sidecar is
+# pinned to :latest upstream (see extraContainers below).
 # -----------------------------------------------------------------------------
 controller:
   type: deployment
@@ -52,8 +51,6 @@ controller:
       maxSurge: 1
       maxUnavailable: 1
   annotations:
-    ignore-check.kube-linter.io/no-read-only-root-fs: "LinuxServer.io images do not require a read-only root filesystem"
-    ignore-check.kube-linter.io/run-as-non-root: "LinuxServer.io images do not require a non-root user"
     ignore-check.kube-linter.io/latest-tag: "This deployment intentionally uses the latest tag"
 
 # -----------------------------------------------------------------------------
@@ -68,18 +65,25 @@ serviceAccount:
     create: false
 
 # -----------------------------------------------------------------------------
-# Pod security. NOTE: deliberately minimal — LinuxServer.io images drop
-# privileges themselves via PUID/PGID (set in env below), so only fsGroup is
-# pinned here and the main container is NOT forced non-root. This is why the
-# run-as-non-root kube-linter waiver exists. The mailrise sidecar, which is a
-# normal image, DOES get the full non-root treatment (see extraContainers).
+# Pod security. The official image runs as any user with a read-only root
+# filesystem; it only writes to /config, /attach and /tmp (see volumes). The
+# mailrise sidecar sets its own user.
 # -----------------------------------------------------------------------------
 podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
   fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
 
 # Container-level security context for the MAIN container.
 securityContext:
   allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
 
 # Schedule at most one replica per node (default true in the library chart).
 podAntiAffinity: true
@@ -93,16 +97,11 @@ ports:
     protocol: TCP
 
 # -----------------------------------------------------------------------------
-# Configuration. Apprise takes plain env vars (no envFrom ConfigMap here) — PUID
-# and PGID are how the LinuxServer.io entrypoint drops privileges.
+# Configuration. Apprise takes plain env vars (no envFrom ConfigMap here).
 # -----------------------------------------------------------------------------
 envFromConfigMap: ""
 envFromSecrets: []
 env:
-  - name: PUID
-    value: "1000"
-  - name: PGID
-    value: "1000"
   - name: TZ
     value: Europe/Budapest
   - name: APPRISE_STATEFUL_MODE
@@ -113,6 +112,10 @@ env:
     value: "yes"
   - name: APPRISE_STATELESS_MODE
     value: disabled
+  - name: APPRISE_REMINDER_ENABLED
+    value: "no"
+  - name: APPRISE_WORKER_COUNT
+    value: "1"
 
 # The mailrise routing table: which SMTP sender maps to which apprise tag.
 # Chart-owned, so `checksum/config` covers it and editing it rolls the pod —
@@ -231,7 +234,7 @@ externalSecrets:
 resources:
   requests:
     cpu: 10m
-    memory: 112Mi
+    memory: 160Mi
   # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
   # so it throttles bursty work whose average sits far below the cap. The cpu
   # request in this block is what allocates CPU under contention (cpu.shares).
@@ -266,17 +269,21 @@ livenessProbe:
 # -----------------------------------------------------------------------------
 volumeMounts:
   - name: attachments
-    mountPath: /attachments
+    mountPath: /attach
   - name: config
     mountPath: /config
   - name: apprise-config
     mountPath: /config/apprise.yml
     subPath: apprise.yml
+  - name: tmp
+    mountPath: /tmp
 
 volumes:
   - name: attachments
     emptyDir: {}
   - name: config
+    emptyDir: {}
+  - name: tmp
     emptyDir: {}
   - name: apprise-config
     secret:
