@@ -3832,7 +3832,7 @@ prometheusOperator:
     ## Requires permission to create Roles and RoleBindings in that namespace, which some platforms deny for kube-system.
     ## Can not be combined with --kubelet-service in extraArgs: set namespace and name here instead.
     ##
-    namespacedRole: false
+    namespacedRole: true
 
   ## Create Endpoints objects for kubelet targets.
   kubeletEndpointsEnabled: true
