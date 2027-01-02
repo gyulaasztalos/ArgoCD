@@ -21,7 +21,7 @@ namespace: flexget
 image:
   repository: linuxserver/flexget
   # renovate: datasource=docker depName=linuxserver/flexget
-  tag: v3.25.1-ls415
+  tag: v3.25.2-ls416
   pullPolicy: IfNotPresent
 
 # -----------------------------------------------------------------------------
