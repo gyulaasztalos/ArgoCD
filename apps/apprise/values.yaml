@@ -109,6 +109,10 @@ env:
     value: simple
   - name: APPRISE_ATTACH_SIZE
     value: "5"
+  - name: APPRISE_CONFIG_LOCK
+    value: "yes"
+  - name: APPRISE_STATELESS_MODE
+    value: disabled
 
 # The mailrise routing table: which SMTP sender maps to which apprise tag.
 # Chart-owned, so `checksum/config` covers it and editing it rolls the pod —
@@ -226,8 +230,8 @@ externalSecrets:
 # -----------------------------------------------------------------------------
 resources:
   requests:
-    cpu: 100m
-    memory: 96Mi
+    cpu: 10m
+    memory: 112Mi
   # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
   # so it throttles bursty work whose average sits far below the cap. The cpu
   # request in this block is what allocates CPU under contention (cpu.shares).
@@ -316,7 +320,7 @@ extraContainers:
         drop: [ALL]
     resources:
       requests:
-        cpu: 50m
+        cpu: 10m
         memory: 64Mi
       # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
       # so it throttles bursty work whose average sits far below the cap. The cpu
@@ -370,18 +374,18 @@ services:
         targetPort: 8025
 
 # -----------------------------------------------------------------------------
-# Traefik IngressRoute — THREE routes on one host, ranked by priority.
+# Traefik IngressRoute — TWO routes on one host, ranked by priority.
 #
-# The first two are the MACHINE-FACING API and carry `middlewares: []`, i.e. NO
+# The first is the MACHINE-FACING API and carries `middlewares: []`, i.e. NO
 # authentik forward-auth: services across the cluster POST notifications to
-# /notify and /apprise with no browser session. Wrapping them in forward-auth
+# /notify with no browser session. Wrapping them in forward-auth
 # would 302 every producer to a login page and silently break notifications.
 # Requires common >= 0.4.0 — before that, `[]` was indistinguishable from an
 # absent key and silently got the default authentik pair.
 #
-# The third is the human-facing UI catch-all and DOES get the default
+# The second is the human-facing UI catch-all and DOES get the default
 # middlewares (the key is omitted, which is what selects the default).
-# Higher priority wins in Traefik, so the two API prefixes must outrank it.
+# Higher priority wins in Traefik, so the API prefix must outrank it.
 # -----------------------------------------------------------------------------
 ingressRoute:
   enabled: true
@@ -393,11 +397,6 @@ ingressRoute:
       pathPrefix: /notify
       port: 8000
       priority: 25
-      middlewares: []
-    - host: apprise.local.asztalos.net
-      pathPrefix: /apprise
-      port: 8000
-      priority: 20
       middlewares: []
     - host: apprise.local.asztalos.net
       port: 8000

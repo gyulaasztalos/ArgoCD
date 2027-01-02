@@ -132,7 +132,7 @@ externalSecrets:
 # -----------------------------------------------------------------------------
 resources:
   requests:
-    cpu: 50m
+    cpu: 10m
     memory: 128Mi
   # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
   # so it throttles bursty work whose average sits far below the cap. The cpu

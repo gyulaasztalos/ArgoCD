@@ -246,12 +246,10 @@ externalSecrets:
                 "speed-limit-up": 100,
                 "speed-limit-up-enabled": false,
                 "start-added-torrents": true,
-                "tcp-enabled": true,
                 "torrent-added-verify-mode": "fast",
                 "trash-original-torrent-files": false,
                 "umask": "002",
                 "upload-slots-per-torrent": 14,
-                "utp-enabled": true,
                 "watch-dir": "/watch",
                 "watch-dir-enabled": true,
                 "watch-dir-force-generic": true
@@ -272,7 +270,7 @@ externalSecrets:
 resources:
   requests:
     cpu: 100m
-    memory: 128Mi
+    memory: 192Mi
   # cpu limit intentionally absent: a CPU limit is a CFS quota per 100ms period,
   # so it throttles bursty work whose average sits far below the cap. The cpu
   # request in this block is what allocates CPU under contention (cpu.shares).
@@ -338,11 +336,12 @@ initContainers:
         # (see the github-releases customManager in renovate.json). The URL uses a
         # concrete tag — NOT `releases/download/latest/`, which treats "latest" as
         # a literal tag and 404s. `--fail` + `set -e` fail the pod loudly on a bad
-        # download instead of silently serving a broken UI; `unzip -o` keeps
-        # re-runs idempotent on the persistent config volume.
+        # download instead of silently serving a broken UI; the old folder goes only
+        # after the download worked, so no files of earlier versions pile up.
         # renovate: datasource=github-releases depName=johman10/flood-for-transmission
         FLOOD_VERSION=v2.2.1
         curl --fail -L -o /tmp/flood.zip "https://github.com/johman10/flood-for-transmission/releases/download/${FLOOD_VERSION}/flood-for-transmission.zip"
+        rm -rf /config/flood-for-transmission
         unzip -o /tmp/flood.zip -d /config
         cp /secrets/settings.json /config/settings.json
         chmod 600 /config/settings.json
